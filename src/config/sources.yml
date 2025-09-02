@@ -1,0 +1,12 @@
+# Which sources are enabled for ingestion
+enabled:
+  - hn
+  - reddit
+  - github
+  - gnews  
+
+# Weights used in scoring formula
+weights:
+  recency: 0.5
+  engagement: 0.4
+  crossSource: 0.1
