@@ -171,6 +171,11 @@ From `package.json`:
 
 ---
 
+## Invite Synapse
+[Click here to invite Synapse to your server] (https://discord.com/oauth2/authorize?client_id=1411792098641842246)
+
+---
+
 ## 📄 License
 
 MIT (unless specified otherwise).
