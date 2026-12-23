@@ -4,11 +4,9 @@ import {
   type ChatInputCommandInteraction,
   MessageFlags,
 } from "discord.js";
-import { makeQueue } from "../../queue/client.js";
-import { JOBS } from "../../queue/jobs.js";
+import { scheduleDigest, toCronPattern } from "../../queue/schedule.js";
+import type { WindowOpt } from "../../config/env.js";
 import { requireAdmin } from "../guards/admin.js";
-
-type WindowOpt = "24h" | "7d" | "30d";
 
 export const data = new SlashCommandBuilder()
   .setName("schedule")
@@ -19,7 +17,7 @@ export const data = new SlashCommandBuilder()
   .addStringOption(o =>
     o
       .setName("sources")
-      .setDescription("Comma list: hn, github, reddit, gnews")
+      .setDescription("Comma list, e.g. hn, gnews, lobsters, devto, github, rss")
       .setRequired(true),
   )
   .addStringOption(o =>
@@ -40,20 +38,6 @@ export const data = new SlashCommandBuilder()
       .setRequired(true),
   );
 
-function toCronPattern(when: string): string {
-  const w = when.toLowerCase();
-  if (w.startsWith("daily")) {
-    // extract HH:MM if present
-    const m = w.match(/(\d{1,2}):(\d{2})/);
-    const hh = m ? Math.min(23, Math.max(0, parseInt(m[1], 10))) : 9;
-    const mm = m ? Math.min(59, Math.max(0, parseInt(m[2], 10))) : 0;
-    return `${mm} ${hh} * * *`;
-  }
-  if (w.startsWith("weekly-mon")) return "0 9 * * 1";
-  if (w.startsWith("weekly-fri")) return "0 9 * * 5";
-  return "0 9 * * *"; // fallback daily 09:00
-}
-
 export async function execute(i: ChatInputCommandInteraction) {
   // 🔒 Require admin
   if (!(await requireAdmin(i))) return;
@@ -71,19 +55,7 @@ export async function execute(i: ChatInputCommandInteraction) {
 
   const pattern = toCronPattern(when);
 
-  const { q } = makeQueue(JOBS.DIGEST_POST);
-  const jobName = `${topic}:${window}:${sources.slice().sort().join(",")}`;
-
-  await q.add(
-    JOBS.DIGEST_POST,
-    { topic, sources, window },
-    {
-      jobId: `sched:${jobName}`,
-      repeat: { pattern },          
-      removeOnComplete: 200,
-      removeOnFail: 200,
-    },
-  );
+  await scheduleDigest({ topic, sources, window, pattern });
 
   await i.reply({
     content: `✅ Scheduled digest for **${topic}** (${window}) on \`${pattern}\`.`,

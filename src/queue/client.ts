@@ -134,7 +134,7 @@ export function makeWorker<T>(
   });
 
   worker.on("completed", (job) => {
-    if (process.env.NODE_ENV !== "production") {
+    if (env.NODE_ENV !== "production") {
       console.log(`[queue:${name}] job completed id=${job?.id}`);
     }
   });
