@@ -18,7 +18,18 @@ export const SourcesConfigSchema = z
     ),
     rss: z
       .object({
-        feeds: z.array(z.object({ name: z.string().min(1), url: z.url({ protocol: /^https?$/ }) })).default([]),
+        feeds: z
+          .array(
+            z.object({
+              name: z.string().min(1),
+              url: z.url({ protocol: /^https?$/ }),
+              /** The topic types this feed is read for (default: tech, the original blogs). */
+              types: z.array(z.enum(TYPE_KEYS)).min(1).default(["tech"]),
+              /** The feed's language (ISO 639-1); for any but English, Claude is asked for English. */
+              lang: z.string().regex(/^[a-z]{2}$/).default("en"),
+            }),
+          )
+          .default([]),
       })
       .default({ feeds: [] }),
     weights: z.object({

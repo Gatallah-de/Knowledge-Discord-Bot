@@ -6,6 +6,10 @@ export type SearchParams = {
   window: WindowOpt;
   /** Upper bound on items returned by one search. */
   limit: number;
+  /** The topic's type (src/core/topicType.ts): the RSS source reads only that type's feeds. */
+  type?: string;
+  /** Other names of the topic, also matched where a source filters text itself (feeds). */
+  aliases?: string[];
 };
 
 /** Injected dependencies: lets contract tests replay recorded responses. */

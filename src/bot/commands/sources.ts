@@ -11,7 +11,10 @@ export async function execute(i: ChatInputCommandInteraction) {
   const lines = [...SOURCES.values()].map(
     (a) => `${enabled.has(a.key) ? "✅" : "▫️"} \`${a.key}\`: **${a.displayName}**`,
   );
-  const feeds = sourcesConfig.rss.feeds.map((f) => `• ${f.name}`).join("\n");
+  const feeds = TOPIC_TYPES.map((t) => [t, sourcesConfig.rss.feeds.filter((f) => f.types.includes(t))] as const)
+    .filter(([, list]) => list.length)
+    .map(([t, list]) => `• **${TOPIC_TYPE_LABELS[t]}**: ${list.map((f) => (f.lang !== "en" ? `${f.name} (${f.lang})` : f.name)).join(", ")}`)
+    .join("\n");
   const types = TOPIC_TYPES.map((t) => `• **${TOPIC_TYPE_LABELS[t]}**: ${sourcesForType(t).join(", ")}`).join("\n");
 
   await i.reply({

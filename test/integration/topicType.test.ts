@@ -51,7 +51,7 @@ describe("resolveTopic", () => {
   });
 
   it("picks the sources of the topic's type", async () => {
-    expect(await sourcesForTopic("germany")).toEqual(["gnews"]);
+    expect(await sourcesForTopic("germany")).toEqual(["gnews", "rss"]);
     expect(await sourcesForTopic("kubernetes")).toEqual(["hn", "github", "lobsters", "devto", "rss"]);
   });
 });

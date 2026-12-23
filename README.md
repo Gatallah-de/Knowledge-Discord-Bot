@@ -81,6 +81,21 @@ flowchart LR
 - **Sources** (`src/sources`): Hacker News (Algolia search), Google News (RSS search), GitHub (new repos by stars),
   Lobsters (tag feed), DEV Community (tag, by popularity) and any RSS/Atom feeds listed in `sources.yml`. Each adapter
   has one `search()` that fetches and normalizes, using an injectable `fetch` so tests can replay recorded responses.
+  Which sources a topic queries depends on its type:
+
+  | Type | Sources |
+  |---|---|
+  | tech | Hacker News, GitHub, Lobsters, DEV, tech blogs (GitHub, Cloudflare, Rust, Go, Kubernetes, Mozilla Hacks) |
+  | news | Google News, Tagesschau (de), BBC News, BBC Arabic (ar), Al Jazeera Arabic (ar) |
+  | gaming | Google News, Eurogamer, PC Gamer, Rock Paper Shotgun |
+  | science/space | Google News, Quanta Magazine, NASA, ScienceDaily |
+  | other | Google News, Hacker News |
+
+  A feed keeps entries that mention the topic or one of the other names Claude gave it when classifying the topic
+  (in a German or Arabic feed, its German or Arabic name; Arabic is matched inside words, which take attached
+  prefixes). Items from a German or Arabic feed are summarized in English, with English entity names, so they match
+  topics and appear in the graph like any other. Deutsche Welle was left out: its feed is RSS 1.0, which the parser
+  doesn't read.
 - **Queues and workers** (`src/queue`, `src/workers`): BullMQ on Redis; the bot process runs all workers. Jobs are
   only added in `src/queue/enqueue.ts`, which deduplicates with keys that are released when a job finishes: a repeated
   ingest within `INGEST_MIN_INTERVAL_SECONDS` reuses the last one, and enrich/graph requests collapse into at most one

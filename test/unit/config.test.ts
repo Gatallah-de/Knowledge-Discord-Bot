@@ -30,6 +30,11 @@ describe("sources.yml", () => {
     for (const t of TOPIC_TYPES) expect(sourcesForType(t).length).toBeGreaterThan(0);
     expect(sourcesForType("tech")).toEqual(["hn", "github", "lobsters", "devto", "rss"]);
     expect(sourcesForType("news")).toContain("gnews");
+    for (const t of ["news", "gaming", "science"] as const) {
+      expect(sourcesForType(t)).toEqual(["gnews", "rss"]);
+      expect(sourcesConfig.rss.feeds.filter((f) => f.types.includes(t)).length).toBeGreaterThanOrEqual(3);
+    }
+    expect(sourcesConfig.rss.feeds.filter((f) => f.lang !== "en").map((f) => f.name)).toEqual(["Tagesschau", "BBC Arabic", "Al Jazeera Arabic"]);
     expect(() => parseSourcesConfig(`enabled: [hn]\n${weights}\n${types("gnews")}`)).toThrow(/types\.tech: no enabled source/);
     expect(() => parseSourcesConfig(`enabled: [hn]\n${weights}\ntypes: { tech: [hn] }`)).toThrow(/types\.news/);
   });

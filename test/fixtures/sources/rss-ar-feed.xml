@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic, in the shape of the BBC Arabic RSS 2.0 feed (checked 2026-12-23). -->
+<rss version="2.0">
+  <channel>
+    <title>BBC News عربي</title>
+    <link>https://www.bbc.com/arabic</link>
+    <item>
+      <title>المستشار الألماني يزور القاهرة لبحث التعاون الاقتصادي</title>
+      <link>https://news.example.com/arabic/articles/de-egypt</link>
+      <description>قال متحدث باسم الحكومة إن الزيارة تهدف إلى تعزيز العلاقات بين مصر ولألمانيا في مجال الطاقة.</description>
+      <pubDate>Wed, 23 Dec 2026 16:00:00 GMT</pubDate>
+      <guid>https://news.example.com/arabic/articles/de-egypt</guid>
+    </item>
+    <item>
+      <title>أمطار غزيرة في المغرب</title>
+      <link>https://news.example.com/arabic/articles/morocco-rain</link>
+      <description>فيضانات في عدة مدن.</description>
+      <pubDate>Wed, 23 Dec 2026 15:00:00 GMT</pubDate>
+      <guid>https://news.example.com/arabic/articles/morocco-rain</guid>
+    </item>
+  </channel>
+</rss>

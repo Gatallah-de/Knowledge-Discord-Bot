@@ -45,11 +45,21 @@ text: wasmlet runs WASI modules in under 1 MB of memory. Built for embedded Linu
 Example output:
 {"summary":"wasmlet is a small WebAssembly runtime written in Rust that runs WASI modules in under 1 MB of memory, aimed at embedded Linux boards.","entities":[{"text":"wasmlet","type":"PROJECT"},{"text":"WebAssembly","type":"TECH"},{"text":"Rust","type":"TECH"},{"text":"WASI","type":"TECH"}],"technologies":["webassembly","rust","wasi"]}`;
 
-export type AnalyzeInput = { source: string; title: string | null; url: string; summary: string | null };
+/** lang: the feed's language (sources.yml), when it isn't English. */
+export type AnalyzeInput = { source: string; title: string | null; url: string; summary: string | null; lang?: string | null };
 
-function userMessage(i: AnalyzeInput): string {
+const LANGUAGES: Record<string, string> = { de: "German", ar: "Arabic", fr: "French", es: "Spanish" };
+
+export function userMessage(i: AnalyzeInput): string {
   const text = (i.summary ?? "").replace(/\s+/g, " ").trim().slice(0, 1500);
-  return [`source: ${i.source}`, `title: ${i.title ?? ""}`, `url: ${i.url}`, text ? `text: ${text}` : "text: (none)"].join("\n");
+  const lines = [`source: ${i.source}`, `title: ${i.title ?? ""}`, `url: ${i.url}`, text ? `text: ${text}` : "text: (none)"];
+  // Digests are in English: an item in another language is summarized in English, and its
+  // entities get their usual English names, so they match topics and the graph. English
+  // items send exactly the request they always did (and hit the same cache entries).
+  if (i.lang && i.lang !== "en") {
+    lines.push(`note: the item is in ${LANGUAGES[i.lang] ?? i.lang}; write the summary in English and give entities their usual English names.`);
+  }
+  return lines.join("\n");
 }
 
 function clean(a: Analysis): Analysis {

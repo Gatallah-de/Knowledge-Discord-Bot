@@ -92,8 +92,9 @@ export async function enrichItem(itemId: string): Promise<EnrichResult> {
     content_hash: string | null;
     enriched_hash: string | null;
     complete: boolean;
+    lang: string | null;
   }>(
-    `SELECT id, source, url, title, summary, content_hash, enriched_hash,
+    `SELECT id, source, url, title, summary, content_hash, enriched_hash, raw->>'lang' AS lang,
             analysis_source IS NOT NULL AND embedding IS NOT NULL AS complete
      FROM items WHERE id = $1`,
     [itemId],
