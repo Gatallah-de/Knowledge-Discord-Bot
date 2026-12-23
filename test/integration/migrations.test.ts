@@ -131,3 +131,24 @@ describe("0005_pgvector", () => {
     expect(rows[0].d).toBeGreaterThan(0);
   });
 });
+
+describe("0011_tag_feed_relevance", () => {
+  it("keeps tag-feed items that Claude listed no technologies for, and only those", async () => {
+    const { pool } = await freshDb();
+    await runMigrations(pool);
+    await pool.query(`INSERT INTO items (id, source, url, title, raw, technologies) VALUES
+      ('dev', 'devto', 'https://dev.to/x', 'Hooks tips', '{}', '{}'),
+      ('dev-vite', 'devto', 'https://dev.to/y', 'Vite tips', '{}', '{vite}'),
+      ('gn', 'gnews', 'https://news.example/x', 'Fans react', '{}', '{}')`);
+    for (const id of ["dev", "dev-vite", "gn"]) {
+      await pool.query("INSERT INTO item_topics (item_id, topic, relevant) VALUES ($1, 'react', false)", [id]);
+    }
+    await pool.query(readFileSync(join(DEFAULT_MIGRATIONS_DIR, "0011_tag_feed_relevance.sql"), "utf8"));
+    const { rows } = await pool.query("SELECT item_id, relevant FROM item_topics ORDER BY item_id");
+    expect(rows).toEqual([
+      { item_id: "dev", relevant: true },
+      { item_id: "dev-vite", relevant: false },
+      { item_id: "gn", relevant: false },
+    ]);
+  });
+});
