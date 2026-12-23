@@ -9,33 +9,34 @@ describe("loadEnv", () => {
   it("applies defaults", () => {
     const e = loadEnv(base);
     expect(e).toMatchObject({ NODE_ENV: "development", LOG_LEVEL: "info", DEFAULT_WINDOW: "24h", RETENTION_DAYS: 90 });
-    expect(e.ADMIN_ROLE_IDS).toEqual([]);
+    expect(e.DEFAULT_SOURCES).toEqual([]);
+    expect(e).toMatchObject({ LLM_MODEL: "claude-haiku-5-5", LLM_MONTHLY_BUDGET_USD: 5, ASK_DAILY_LIMIT: 100 });
   });
 
   it("parses lists and numbers, and treats empty strings as unset", () => {
     const e = loadEnv({
       ...base,
-      ADMIN_ROLE_IDS: " 123456789012345678 , 987654321098765432 ",
+      DEFAULT_SOURCES: " hn , devto ",
       RETENTION_DAYS: "30",
       DISCORD_TOKEN: "",
-      DIGEST_WEBHOOK_URL: "",
+      ANTHROPIC_API_KEY: "",
     });
-    expect(e.ADMIN_ROLE_IDS).toEqual(["123456789012345678", "987654321098765432"]);
+    expect(e.DEFAULT_SOURCES).toEqual(["hn", "devto"]);
     expect(e.RETENTION_DAYS).toBe(30);
     expect(e.DISCORD_TOKEN).toBeUndefined();
-    expect(e.DIGEST_WEBHOOK_URL).toBeUndefined();
+    expect(e.ANTHROPIC_API_KEY).toBeUndefined();
   });
 
   it("reports every problem at once, by variable name", () => {
     let err: unknown;
     try {
-      loadEnv({ PG_URL: "mysql://x", ADMIN_CHANNEL_IDS: "abc", DIGEST_WEBHOOK_URL: "http://insecure.example" });
+      loadEnv({ PG_URL: "mysql://x", DEV_GUILD_ID: "abc", LLM_MONTHLY_BUDGET_USD: "-1" });
     } catch (e) {
       err = e;
     }
     expect(err).toBeInstanceOf(ConfigError);
     const msg = (err as Error).message;
-    for (const key of ["PG_URL", "REDIS_URL", "ADMIN_CHANNEL_IDS.0", "DIGEST_WEBHOOK_URL"]) expect(msg).toContain(key);
+    for (const key of ["PG_URL", "REDIS_URL", "DEV_GUILD_ID", "LLM_MONTHLY_BUDGET_USD"]) expect(msg).toContain(key);
   });
 });
 

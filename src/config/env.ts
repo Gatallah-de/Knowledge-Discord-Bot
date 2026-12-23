@@ -36,10 +36,6 @@ const EnvSchema = z.object({
   DISCORD_APP_ID: optionalString,
   DEV_GUILD_ID: optionalString.pipe(snowflake.optional()),
 
-  ADMIN_ROLE_IDS: csv.pipe(z.array(snowflake)),
-  ADMIN_CHANNEL_IDS: csv.pipe(z.array(snowflake)),
-
-  DIGEST_WEBHOOK_URL: optionalString.pipe(z.url({ protocol: /^https$/ }).optional()),
   GITHUB_TOKEN: optionalString,
   /** Claude API key. Without it, enrichment falls back to heuristics and /ask is disabled. */
   ANTHROPIC_API_KEY: optionalString,

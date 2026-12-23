@@ -14,6 +14,7 @@ import { runMigrations } from "../db/migrate.js";
 import { closeQueueEvents, closeQueues, closeRedis } from "../queue/client.js";
 import { startWorkers, stopWorkers } from "../workers/index.js";
 import { syncMaintenanceSchedules } from "../workers/maintenanceWorker.js";
+import { syncFollowSchedules } from "../core/subscriptions.js";
 import { registerCommands, handlers } from "./commands/register.js";
 import { flushLogs, log } from "../util/logger.js";
 
@@ -54,6 +55,7 @@ async function main() {
   // 3) Pipeline workers run in-process
   const workers = startWorkers();
   await syncMaintenanceSchedules();
+  log.info(await syncFollowSchedules(), "follow schedules synced");
 
   // 4) Register slash commands
   await registerCommands();

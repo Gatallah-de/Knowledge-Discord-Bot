@@ -1,119 +1,70 @@
-// src/workers/digestPosterWorker.ts
+// src/workers/digestPosterWorker.ts: posts a followed topic's digest to its channel.
+//
+// Runs from the "follow-<id>" job schedulers (src/core/subscriptions.ts). Posts as the bot
+// through Discord's REST API, with the same stories, summaries and buttons as /digest.
+import { REST } from "@discordjs/rest";
+import { Routes, type RESTPostAPIChannelMessageJSONBody } from "discord-api-types/v10";
+import { DiscordAPIError } from "discord.js";
+import { UnrecoverableError } from "bullmq";
+import { discordEnv } from "../config/env.js";
+import { pool } from "../db/pg.js";
 import { makeWorker } from "../queue/client.js";
-import { JOBS } from "../queue/jobs.js";
-import { findTopItemsPaged } from "../db/items.js";
-import { env } from "../config/env.js";
+import { JOBS, type DigestPostJob } from "../queue/jobs.js";
+import { getSubscription, removeSubscription } from "../core/subscriptions.js";
+import { buildDigest } from "../bot/digestView.js";
 import { log } from "../util/logger.js";
 
-/** Local payload shape so we don't depend on a missing exported type */
-type WindowOpt = "24h" | "7d" | "30d";
-type DigestPostPayload = {
-  topic: string;
-  sources?: string[];
-  window?: WindowOpt;
-  pageSize?: number;
-  webhookUrl?: string;
-};
+export type ChannelPoster = (channelId: string, body: RESTPostAPIChannelMessageJSONBody) => Promise<void>;
 
-/** ---- Simple webhook POST with retry (handles 429/5xx) ---- */
-async function postWebhook(webhookUrl: string, payload: any, tries = 3): Promise<void> {
-  let attempt = 0;
-  let delay = 1000;
+let poster: ChannelPoster | undefined;
 
-  while (true) {
-    attempt++;
-    const res = await fetch(webhookUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-
-    if (res.ok) return;
-
-    const retryable = res.status === 429 || (res.status >= 500 && res.status < 600);
-    const retryAfter = Number(res.headers.get("retry-after")) || (res.status === 429 ? 2 : 0);
-
-    if (attempt >= tries || !retryable) {
-      const text = await res.text().catch(() => "");
-      throw new Error(`webhook HTTP ${res.status}${text ? `: ${text}` : ""}`);
-    }
-
-    const waitMs = Math.max(delay, retryAfter * 1000);
-    await new Promise((r) => setTimeout(r, waitMs));
-    delay *= 2; // exp backoff
-  }
+/** Tests: capture posts instead of calling Discord. */
+export function setChannelPoster(p: ChannelPoster | undefined): void {
+  poster = p;
 }
 
-/** ---- Discord embed description must be <= 4096 chars ---- */
-function chunkDescription(lines: string[], maxPerEmbed = 4096): string[] {
-  const chunks: string[] = [];
-  let cur = "";
-  for (const ln of lines) {
-    const addLen = (cur ? 1 : 0) + ln.length; // +1 for newline
-    if (cur.length + addLen > maxPerEmbed) {
-      if (cur) chunks.push(cur);
-      if (ln.length > maxPerEmbed) {
-        chunks.push(ln.slice(0, maxPerEmbed - 1) + "…");
-        cur = "";
-      } else {
-        cur = ln;
-      }
-    } else {
-      cur = cur ? cur + "\n" + ln : ln;
-    }
+function defaultPoster(): ChannelPoster {
+  const rest = new REST({ version: "10" }).setToken(discordEnv().DISCORD_TOKEN);
+  return async (channelId, body) => {
+    await rest.post(Routes.channelMessages(channelId), { body });
+  };
+}
+
+// Discord error codes: https://discord.com/developers/docs/topics/opcodes-and-status-codes
+const UNKNOWN_CHANNEL = 10003;
+const NO_ACCESS = new Set([50001, 50013]); // Missing Access, Missing Permissions
+
+export type PostResult = { status: "posted"; stories: number } | { status: "skipped"; reason: "missing" | "empty" | "channel_gone" };
+
+export async function postFollowDigest(subscriptionId: string): Promise<PostResult> {
+  const sub = await getSubscription(subscriptionId);
+  if (!sub) return { status: "skipped", reason: "missing" };
+
+  const d = await buildDigest({ topic: sub.topic, sources: [], window: "24h", page: 0 }, { title: `Daily digest: ${sub.topic}` });
+  if (d.stories === 0) {
+    log.info({ subscriptionId, topic: sub.topic }, "follow:nothing_new");
+    return { status: "skipped", reason: "empty" };
   }
-  if (cur) chunks.push(cur);
-  return chunks;
+
+  poster ??= defaultPoster();
+  try {
+    await poster(sub.channel_id, { embeds: [d.embed.toJSON()], components: d.components.map((c) => c.toJSON()) });
+  } catch (err) {
+    if (err instanceof DiscordAPIError && err.code === UNKNOWN_CHANNEL) {
+      log.warn({ subscriptionId, channel: sub.channel_id }, "follow:channel_gone, unfollowing");
+      await removeSubscription(sub.id);
+      return { status: "skipped", reason: "channel_gone" };
+    }
+    if (err instanceof DiscordAPIError && NO_ACCESS.has(Number(err.code))) {
+      throw new UnrecoverableError(`No permission to post in channel ${sub.channel_id}: ${err.message}`);
+    }
+    throw err;
+  }
+  await pool.query("UPDATE subscriptions SET last_posted_at = now() WHERE id = $1", [sub.id]);
+  log.info({ subscriptionId, topic: sub.topic, stories: d.stories }, "follow:posted");
+  return { status: "posted", stories: d.stories };
 }
 
 export function startDigestPosterWorker() {
-  return makeWorker<DigestPostPayload>(JOBS.DIGEST_POST, async ({ data }) => {
-  const topic = String(data.topic ?? "").trim();
-  const window = (data.window ?? "24h") as WindowOpt;
-  const pageSize = Math.max(1, Math.min(25, Number(data.pageSize ?? 6))); // Discord-friendly
-
-  const sources: string[] = Array.isArray(data.sources) && data.sources.length
-    ? Array.from(new Set(data.sources.map((s) => String(s).toLowerCase()).filter(Boolean)))
-    : ["hn"];
-
-  const webhook = data.webhookUrl || env.DIGEST_WEBHOOK_URL;
-  if (!webhook) throw new Error("No DIGEST_WEBHOOK_URL set");
-  if (!topic) throw new Error("No topic provided");
-
-  log.info({ topic, sources, window, pageSize }, "digest_post:start");
-
-  try {
-    const { items, total } = await findTopItemsPaged(topic, pageSize, 0, sources, window);
-
-    const lines =
-      items.length > 0
-        ? items.map((x: any, i: number) => {
-            const title = (x.title ?? x.url ?? "").toString().trim();
-            const safeTitle = title.length > 200 ? title.slice(0, 199) + "…" : title;
-            return `**${i + 1}.** [${safeTitle}](${x.url})`;
-          })
-        : ["_No items found for this window/sources._"];
-
-    const descChunks = chunkDescription(lines);
-    const embeds = descChunks.map((desc, idx) => ({
-      title: `Daily Digest • ${topic}${descChunks.length > 1 ? ` (part ${idx + 1}/${descChunks.length})` : ""}`,
-      description: desc,
-      color: 0x2b2d31,
-      footer: { text: `sources: ${sources.join(", ")} • window: ${window} • total: ${total}` },
-    }));
-
-    await postWebhook(webhook, { embeds });
-
-    log.info(
-      { topic, sources, window, total, embeds: embeds.length },
-      "digest_post:sent",
-    );
-  } catch (err: any) {
-    log.error(
-      { topic, sources, window, err: err?.message, stack: err?.stack },
-      "digest_post:error",
-    );
-    throw err; // let BullMQ record failure/attempts
-  }
-});
+  return makeWorker<DigestPostJob>(JOBS.DIGEST_POST, ({ data }) => postFollowDigest(data.subscriptionId));
 }
