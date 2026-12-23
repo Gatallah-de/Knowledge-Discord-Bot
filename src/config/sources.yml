@@ -20,8 +20,7 @@ types:
 # (types, default [tech]) and keeps entries whose title or summary mentions the topic or one of
 # its other names (German and Arabic ones included). lang (default en): for any other language
 # Claude is asked to summarize in English.
-# Each feed was checked with one request on 2026-12-23; Deutsche Welle (rss.dw.com/rdf/…) was
-# left out: it serves RSS 1.0 (RDF), which the feed parser doesn't read.
+# Each feed was checked with one request on 2026-12-23. RSS 2.0, RSS 1.0 (RDF) and Atom are read.
 rss:
   feeds:
     - name: GitHub Blog
@@ -41,6 +40,9 @@ rss:
       url: https://www.tagesschau.de/index~rss2.xml
       types: [news]
       lang: de
+    - name: Deutsche Welle
+      url: https://rss.dw.com/rdf/rss-en-all
+      types: [news]
     - name: BBC News
       url: https://feeds.bbci.co.uk/news/world/rss.xml
       types: [news]

@@ -216,6 +216,15 @@ describe("rss", () => {
       expect(await createRssAdapter(typed).search({ ...params, type: "gaming" }, ctx)).toEqual([]);
     });
 
+    it("reads an RSS 1.0 feed such as Deutsche Welle's", async () => {
+      const dw = [{ name: "Deutsche Welle", url: "https://dw.example/rdf", types: ["news"] }];
+      const { ctx } = testContext([{ match: "https://dw.example/rdf", file: "rss1-dw-feed.xml" }]);
+      const items = await createRssAdapter(dw).search({ ...params, topic: "germany", type: "news", aliases: ["saxony-anhalt"] }, ctx);
+      expect(items.map((i) => i.title)).toEqual(["AfD remigration plans in Saxony-Anhalt: How far can they go?"]);
+      expectWellFormed(items, "rss");
+      expect(items[0].raw).toMatchObject({ feed: "Deutsche Welle", entry_id: expect.stringContaining("dw.com/en/afd-remigration") });
+    });
+
     it("matches the topic's German and Arabic names, Arabic with attached prefixes", async () => {
       const { ctx } = testContext(typedRoutes);
       const items = await createRssAdapter(typed).search(germany, ctx);
