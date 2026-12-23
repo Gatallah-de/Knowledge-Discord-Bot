@@ -8,12 +8,16 @@ import {
   type ChatInputCommandInteraction,
 } from "discord.js";
 import { publishIngest, waitForIngest } from "../../queue/publish.js";
+import { waitForJudgement } from "../../db/items.js";
 import { sourcesConfig } from "../../config/index.js";
 import { env, type WindowOpt } from "../../config/env.js";
 import { buildDigest, buildDigestPage, parseDigestCustomId, type DigestMessage, type DigestState } from "../digestView.js";
 import { getSnapshot } from "../../core/digestSnapshot.js";
 import { checkRateLimit } from "../rateLimit.js";
 import { log } from "../../util/logger.js";
+
+/** How long /digest and Refresh wait for new items' relevance judgement (Discord allows 15 minutes). */
+const JUDGEMENT_WAIT_MS = 12_000;
 
 const ALLOWED_SOURCES = (sourcesConfig.enabled ?? []).map((s) => s.toLowerCase());
 const DEFAULT_SOURCES = (env.DEFAULT_SOURCES.length ? env.DEFAULT_SOURCES : ALLOWED_SOURCES).map((s) => s.toLowerCase());
@@ -63,6 +67,9 @@ export async function execute(i: ChatInputCommandInteraction) {
   try {
     const jobId = await publishIngest({ topic, sources, window });
     await waitForIngest(jobId, 2500);
+    // Let Claude judge new items before the result set is taken; what isn't judged by then is
+    // shown, marked "not checked yet", rather than silently dropped from a later page.
+    await waitForJudgement(topic, st.sources.length ? st.sources : undefined, window, JUDGEMENT_WAIT_MS);
     const d = await buildDigest(st);
     await i.editReply({ embeds: [d.embed], components: d.components });
   } catch (err) {
@@ -86,6 +93,7 @@ export async function handleButton(i: ButtonInteraction): Promise<void> {
       else {
         const sources = snap.sources.length ? snap.sources : DEFAULT_SOURCES;
         await waitForIngest(await publishIngest({ topic: snap.topic, sources, window: snap.window }), 2500);
+        await waitForJudgement(snap.topic, snap.sources.length ? snap.sources : undefined, snap.window, JUDGEMENT_WAIT_MS);
         d = await buildDigest({ topic: snap.topic, sources: snap.sources, window: snap.window, page: btn.page }, { title: snap.title ?? undefined });
       }
     } else {

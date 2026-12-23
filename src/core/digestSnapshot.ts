@@ -9,12 +9,16 @@ import type { Story } from "./stories.js";
 export const SNAPSHOT_KEEP_DAYS = 30;
 
 export type SnapshotQuery = { topic: string; sources: string[]; window: WindowOpt; title?: string | null };
-export type SnapshotStory = { ids: string[] };
+/** unchecked: when the snapshot was taken, Claude hadn't judged whether the story is on-topic. */
+export type SnapshotStory = { ids: string[]; unchecked?: boolean };
 export type Snapshot = SnapshotQuery & { id: string; stories: SnapshotStory[]; createdAt: Date };
 
-export async function saveSnapshot(q: SnapshotQuery, stories: Story[]): Promise<Snapshot> {
+export async function saveSnapshot(q: SnapshotQuery, stories: Story[], unchecked: Set<string> = new Set()): Promise<Snapshot> {
   const id = randomBytes(9).toString("base64url"); // 12 characters, fits a button's custom id
-  const rows: SnapshotStory[] = stories.map((s) => ({ ids: s.members.map((m) => m.id) }));
+  const rows: SnapshotStory[] = stories.map((s) => {
+    const ids = s.members.map((m) => m.id);
+    return ids.some((i) => unchecked.has(i)) ? { ids, unchecked: true } : { ids };
+  });
   const { rows: r } = await pool.query<{ created_at: Date }>(
     `INSERT INTO digest_snapshots (id, topic, sources, time_window, title, stories)
      VALUES ($1, $2, $3, $4, $5, $6) RETURNING created_at`,

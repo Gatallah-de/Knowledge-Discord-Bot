@@ -87,6 +87,45 @@ export async function attachTopic(itemId: string, topic: string): Promise<void> 
   );
 }
 
+/** Of these items, those whose relevance to the topic hasn't been judged yet (still being enriched). */
+export async function unjudgedForTopic(topic: string, itemIds: string[]): Promise<Set<string>> {
+  if (!itemIds.length) return new Set();
+  const { rows } = await pool.query<{ item_id: string }>(
+    "SELECT item_id FROM item_topics WHERE topic = $1 AND item_id = ANY($2) AND judged_with IS NULL",
+    [normalizeTopic(topic), itemIds],
+  );
+  return new Set(rows.map((r) => r.item_id));
+}
+
+/** How many of the topic's items in the window are still waiting for their relevance judgement. */
+export async function countUnjudged(topic: string, sources: string[] | undefined, window: WindowOpt): Promise<number> {
+  const useSource = Array.isArray(sources) && sources.length > 0;
+  const { rows } = await pool.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM item_topics t JOIN items i ON i.id = t.item_id
+     WHERE t.topic = $1 AND t.judged_with IS NULL AND i.duplicate_of IS NULL
+       AND (i.published_at IS NULL OR i.published_at >= now() - INTERVAL '${windowToInterval(window)}')
+       ${useSource ? "AND lower(i.source) = ANY($2)" : ""}`,
+    useSource ? [normalizeTopic(topic), toLowerArray(sources)] : [normalizeTopic(topic)],
+  );
+  return rows[0]?.n ?? 0;
+}
+
+/** Wait (up to timeoutMs) until the topic's items in the window have all been judged; true if they have. */
+export async function waitForJudgement(
+  topic: string,
+  sources: string[] | undefined,
+  window: WindowOpt,
+  timeoutMs: number,
+  pollMs = 500,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if ((await countUnjudged(topic, sources, window)) === 0) return true;
+    if (Date.now() + pollMs > deadline) return false;
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+}
+
 export async function topicsOf(itemId: string): Promise<string[]> {
   const { rows } = await pool.query<{ topic: string }>(
     "SELECT topic FROM item_topics WHERE item_id = $1 ORDER BY topic",

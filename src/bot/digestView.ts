@@ -7,7 +7,7 @@ import type { WindowOpt } from "../config/env.js";
 import { engagementLabel, sourceLabel } from "../core/engagement.js";
 import { loadStories, loadStoriesByIds, storySources, type Story, type StoryItem } from "../core/stories.js";
 import { getSnapshot, saveSnapshot, type Snapshot } from "../core/digestSnapshot.js";
-import { contentHash } from "../db/items.js";
+import { contentHash, unjudgedForTopic } from "../db/items.js";
 import { summarizeStory } from "../llm/storySummary.js";
 import { log } from "../util/logger.js";
 
@@ -38,10 +38,15 @@ function itemTitle(i: StoryItem): string {
 }
 
 /** One story as a digest entry: headline, meta line, summary, and up to two related links. */
-export function formatStory(s: Story, n: number, summary: string | null, now = Date.now()): string {
+export function formatStory(s: Story, n: number, summary: string | null, now = Date.now(), unchecked = false): string {
   const lead = s.lead;
   const sources = storySources(s).map(sourceLabel);
-  const meta = [ageLabel(lead.published_at, now), engagementLabel(lead.source, lead.engagement), [...new Set(sources)].join(", ")]
+  const meta = [
+    ageLabel(lead.published_at, now),
+    engagementLabel(lead.source, lead.engagement),
+    [...new Set(sources)].join(", "),
+    unchecked ? UNCHECKED_LABEL : null,
+  ]
     .filter(Boolean)
     .join(" · ");
   const lines = [`**${n}. [${itemTitle(lead)}](${lead.url})**`, meta];
@@ -75,6 +80,9 @@ async function storySummary(topic: string, s: Story): Promise<string | null> {
     return own;
   }
 }
+
+/** Shown on a story whose relevance Claude hadn't judged yet when the digest was taken. */
+export const UNCHECKED_LABEL = "⏳ not checked yet";
 
 export type DigestState = { topic: string; sources: string[]; window: WindowOpt; page: number };
 
@@ -123,7 +131,8 @@ export type DigestMessage = {
  */
 export async function buildDigest(st: DigestState, opts: { buttons?: boolean; title?: string } = {}): Promise<DigestMessage> {
   const stories = await loadStories(st.topic, st.sources.length ? st.sources : undefined, st.window);
-  const snap = await saveSnapshot({ topic: st.topic, sources: st.sources, window: st.window, title: opts.title ?? null }, stories);
+  const unchecked = await unjudgedForTopic(st.topic, stories.flatMap((s) => s.members.map((m) => m.id)));
+  const snap = await saveSnapshot({ topic: st.topic, sources: st.sources, window: st.window, title: opts.title ?? null }, stories, unchecked);
   return renderDigest(snap, stories, st.page, opts);
 }
 
@@ -135,14 +144,23 @@ export async function buildDigestPage(snapshotId: string, page: number): Promise
   return renderDigest(snap, stories, page, {});
 }
 
+/** The snapshot's stories that were unchecked, by lead id (stories keep their lead). */
+function uncheckedLeads(snap: Snapshot): Set<string> {
+  return new Set(snap.stories.filter((s) => s.unchecked).map((s) => s.ids[0]));
+}
+
 async function renderDigest(snap: Snapshot, stories: Story[], requestedPage: number, opts: { buttons?: boolean; title?: string }): Promise<DigestMessage> {
   const pages = Math.max(1, Math.ceil(stories.length / STORIES_PER_PAGE));
   const page = Math.min(requestedPage, pages - 1);
   const shown = stories.slice(page * STORIES_PER_PAGE, (page + 1) * STORIES_PER_PAGE);
   const summaries = await Promise.all(shown.map((s) => storySummary(snap.topic, s)));
+  const unchecked = uncheckedLeads(snap);
+  const uncheckedCount = stories.filter((s) => unchecked.has(s.lead.id)).length;
 
   const description = shown.length
-    ? shown.map((s, i) => formatStory(s, page * STORIES_PER_PAGE + i + 1, summaries[i])).join("\n\n")
+    ? shown
+        .map((s, i) => formatStory(s, page * STORIES_PER_PAGE + i + 1, summaries[i], Date.now(), unchecked.has(s.lead.id)))
+        .join("\n\n")
     : [
         "_No stories yet._ A fresh ingest is queued: try **Refresh** in a minute,",
         "or a longer window: `/digest topic:" + snap.topic + " window:7d`.",
@@ -159,7 +177,10 @@ async function renderDigest(snap: Snapshot, stories: Story[], requestedPage: num
         `window ${snap.window}`,
         snap.sources.length ? `sources ${snap.sources.join(", ")}` : "all sources",
         `page ${page + 1}/${pages}`,
-      ].join(" • "),
+        uncheckedCount ? `${uncheckedCount} not checked yet: Refresh shortly` : null,
+      ]
+        .filter(Boolean)
+        .join(" • "),
     })
     // When the result set was taken: paging shows the same set; Refresh takes a new one.
     .setTimestamp(snap.createdAt);
