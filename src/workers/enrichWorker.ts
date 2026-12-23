@@ -10,6 +10,7 @@ import { extractEntities, mergeEntities, type Entity } from "../core/entities.js
 import { canonicalizeUrl } from "../util/canonical.js";
 import { sha1Hex } from "../util/hashing.js";
 import { rescoreItemById } from "../core/scoring.js";
+import { setItemEntities } from "../core/graph.js";
 
 /**
  * ENRICH worker (idempotent)
@@ -123,6 +124,8 @@ export async function enrichItem(itemId: string): Promise<EnrichResult> {
       if (attempt >= 3 || (err as { code?: string }).code !== "23505") throw err;
     }
   }
+
+  await setItemEntities(item.id, entities);
 
   if (duplicate_of) {
     // If this item was a primary until now, its duplicates follow it to the new primary.

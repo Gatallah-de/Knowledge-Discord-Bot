@@ -42,7 +42,7 @@ describe("runMigrations", () => {
   it("creates the schema on an empty database, then is a no-op", async () => {
     const { pool } = await freshDb();
     expect(await runMigrations(pool)).toEqual({ applied: ALL, alreadyApplied: 0 });
-    expect(await tables(pool)).toEqual(["edges", "failed_jobs", "item_topics", "items", "nodes", "schema_migrations"]);
+    expect(await tables(pool)).toEqual(["edges", "failed_jobs", "item_entities", "item_topics", "items", "nodes", "schema_migrations"]);
     expect(await runMigrations(pool)).toEqual({ applied: [], alreadyApplied: ALL.length });
   });
 
@@ -102,5 +102,23 @@ describe("0002_item_topics", () => {
     const cols = await pool.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'items'");
     expect(cols.rows.map((r) => r.column_name)).not.toContain("topics");
     expect(cols.rows.map((r) => r.column_name)).toEqual(expect.arrayContaining(["content_hash", "enriched_hash"]));
+  });
+});
+
+describe("0004_item_entities", () => {
+  it("backfills entity links with the same node ids the code computes", async () => {
+    const { entityNodeId } = await import("../../src/core/graph.js");
+    const { pool } = await freshDb();
+    await runMigrations(pool, { dir: migrationsDir({}, ["0001_initial.sql", "0002_item_topics.sql", "0003_dedupe_indexes.sql"]) });
+    const entities = [{ text: "WebAssembly", type: "TERM" }, { text: " Rust ", type: "" }, { text: "", type: "TERM" }];
+    await pool.query("INSERT INTO items (id, source, url, raw, entities) VALUES ('e', 'hn', 'https://e.example', '{}', $1)", [
+      JSON.stringify(entities),
+    ]);
+    await runMigrations(pool);
+    const { rows } = await pool.query("SELECT entity_id FROM item_entities WHERE item_id = 'e' ORDER BY 1");
+    const expected = [entityNodeId({ text: "WebAssembly", type: "TERM" }), entityNodeId({ text: "Rust", type: "TERM" })].sort();
+    expect(rows.map((r) => r.entity_id)).toEqual(expected);
+    const labels = await pool.query("SELECT label, type FROM nodes ORDER BY label");
+    expect(labels.rows).toEqual([{ label: "Rust", type: "TERM" }, { label: "WebAssembly", type: "TERM" }]);
   });
 });
