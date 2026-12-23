@@ -3,13 +3,16 @@
 [![CI](https://github.com/Gatallah-de/Knowledge-Discord-Bot/actions/workflows/ci.yml/badge.svg)](https://github.com/Gatallah-de/Knowledge-Discord-Bot/actions/workflows/ci.yml)
 
 A TypeScript Discord bot that ingests tech news for a topic from several sources, deduplicates and scores
-the items, extracts entities, builds an entity co-occurrence graph, and serves it all through slash commands.
+the items, has Claude summarize them and pull out typed entities, builds an entity co-occurrence graph, and serves
+it all through slash commands.
 
-Built with **discord.js 14**, **BullMQ** on **Redis**, **PostgreSQL**, and **graphology** + **node-canvas** for graph images.
+Built with **discord.js 14**, **BullMQ** on **Redis**, **PostgreSQL** with **pgvector**, **Claude Haiku 5.5**,
+local sentence embeddings (**transformers.js**), and **graphology** + **node-canvas** for graph images.
 
-> **Status: under active rewrite.** M2 (pipeline correctness) is done: topics accumulate, duplicates are linked
-> across sources, digests refresh, scores stay current and the graph is derived rather than accumulated.
-> Entity extraction is still heuristic until M3 (see [Known issues](#known-issues)).
+> **Status: under active rewrite.** M3 (intelligence) is done: Claude analyses with a cache and a monthly cost cap,
+> local embeddings, and a measured evaluation ([docs/EVAL.md](docs/EVAL.md)). On 40 labelled items, Claude's
+> entities score 88% F1 against 18% for the old heuristic, and it decides whether an item is really about a topic
+> with 95% accuracy against 65% for keyword matching.
 
 ---
 
@@ -33,6 +36,9 @@ Discord ──▶ bot (src/bot) ──publish──▶ [ingest] ──▶ [enric
                 │                         │            │              │        [maintenance]
                 │                         ▼            ▼              ▼        rescore + rebuild
                 └──── reads ────▶ Postgres: items, item_topics, item_entities, nodes, edges
+                                             │            │
+                                     Claude Haiku 5.5   local embeddings
+                                     (cached, capped)   (all-MiniLM-L6-v2, pgvector)
 ```
 
 - **Sources** (`src/sources`): Hacker News (Algolia search), Google News (RSS search), GitHub (new repos by stars),
@@ -44,7 +50,14 @@ Discord ──▶ bot (src/bot) ──publish──▶ [ingest] ──▶ [enric
   running and one pending job per key.
 - **Topics** (`item_topics`): every topic an item was found for, accumulated across ingests.
 - **Enrichment**: runs only when an item's content changed (content hash). URL canonicalization, cross-source
-  duplicate detection (one primary per canonical URL), entity extraction.
+  duplicate detection (one primary per canonical URL), analysis and an embedding.
+- **Analysis** (`src/llm`): one structured Claude call per item returns a short summary, typed entities and the
+  technologies it is about. Results are cached by content hash and prompt version, so the same content is never sent
+  twice. Before every call the month's spend (ledger: `llm_calls`) plus the call's worst case must stay under
+  `LLM_MONTHLY_BUDGET_USD`; past it, or without a key, the bot falls back to a heuristic extractor.
+- **Relevance** (`src/embed`): an item stays in a topic's digest if Claude lists the topic among its technologies,
+  or, for items Claude did not analyze, if its embedding is close enough to the topic's. Embeddings are computed
+  in-process (no API, no cost) and stored with pgvector.
 - **Scoring** (`src/core/scoring.ts`): a story is scored on its primary from all its copies: recency, best
   engagement, number of sources. The breakdown is stored in `score_details`. Recency decays, so a scheduled
   maintenance job rescores the last 30 days every `RESCORE_EVERY_MINUTES`.
@@ -106,6 +119,10 @@ sync). Enabled sources, RSS feeds and scoring weights live in [`src/config/sourc
 | `npm run typecheck` | Type-check `src/`, `scripts/` and `test/` |
 | `npm test` | Unit and contract tests (Vitest, no network) |
 | `npm run test:integration` | Integration tests against real Postgres and Redis (Testcontainers; needs Docker) |
+| `npm run eval` | Evaluation report on the labelled set ([docs/EVAL.md](docs/EVAL.md)) |
+
+Tests never call the Claude API: `ANTHROPIC_API_KEY` is blanked in the test config, and Claude's responses are replayed
+from `test/fixtures/llm`, recorded once with `scripts/recordLlm.ts` (bodies only, no headers or key).
 
 CI (GitHub Actions) runs lint, typecheck, unit tests, the build and a production-dependency audit; the integration
 suite; and a Docker smoke test (migrations from the production image, idempotency, a clear error without Discord
@@ -115,17 +132,16 @@ credentials).
 
 ## Known issues
 
-Pinned by tests marked `it.fails`, which get flipped as fixes land.
-
-- Entity extraction is an n-gram heuristic that drops CamelCase names such as "WebAssembly", and topic matching is
-  keyword-based (M3).
+- Digests are lists of items; grouping related stories and summarizing them comes in M4.
+- The heuristic fallback extractor is noisy (10% precision on the evaluation set); it only runs without a key or
+  past the monthly budget.
 
 ## Roadmap
 
 1. **M0, hygiene**: CI, lint, tests, Docker, accurate docs *(done)*
 2. **M1, foundation**: validated config, real migrations, tested source adapters (HN fixed; Lobsters, dev.to and RSS added; Reddit removed), integration tests, BullMQ 6 *(done)*
 3. **M2, pipeline correctness**: topics as a relation, working dedupe, refreshable jobs, scheduled rescoring, derived graph *(done)*
-4. **M3, intelligence**: LLM entity extraction and summaries (cached per item, monthly cost cap), pgvector embeddings for topic matching and clustering
+4. **M3, intelligence**: Claude entities and summaries (cached per item, monthly cost cap), local embeddings in pgvector, evaluation *(done)*
 5. **M4, Discord UX**: clustered digests, `/ask` with citations, `/follow` subscriptions, rate limits
 6. **M5, ship**: self-hosted deployment, monitoring, demo
 
