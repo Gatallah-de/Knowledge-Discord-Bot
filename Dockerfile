@@ -14,6 +14,9 @@ RUN npm run build
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
+# The slim image has no fonts: without them node-canvas draws graph labels as empty boxes.
+RUN apt-get update && apt-get install -y --no-install-recommends fontconfig fonts-dejavu-core \
+ && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 # onnxruntime ships GPU providers and binaries for every platform; the bot runs on the CPU
 # of this one. Keep only the Linux CPU builds, and drop the browser runtime.
