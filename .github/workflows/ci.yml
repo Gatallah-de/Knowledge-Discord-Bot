@@ -82,7 +82,12 @@ jobs:
       - name: The image ships the embedding model (works without network)
         run: |
           docker run --rm --network none -e PG_URL=postgres://x@localhost/x -e REDIS_URL=redis://localhost:6379 \
-            knowledge-bot-bot node dist/embed/warmup.js
+            knowledge-bot:local node dist/embed/warmup.js
+      - name: The queue dashboard serves on 127.0.0.1 and lists the queues
+        run: |
+          docker compose up -d --wait dashboard
+          curl -fsS http://127.0.0.1:53000/healthz
+          curl -fsS http://127.0.0.1:53000/api/queues | grep -q '"name":"ingest"'
       - name: Native canvas works in the runtime image
         run: docker compose run --rm --no-deps bot node -e "import('canvas').then(c => c.createCanvas(8,8).toBuffer('image/png'))"
       - if: always()
