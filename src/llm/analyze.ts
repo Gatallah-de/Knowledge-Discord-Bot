@@ -7,7 +7,7 @@ import { pool } from "../db/pg.js";
 import { BudgetExceededError, LlmOutputError, LlmUnavailableError, llmEnabled, llmModel, structured } from "./client.js";
 
 /** Bump when SYSTEM or the schema changes: items are then re-analyzed once. */
-export const ANALYZE_PROMPT_VERSION = "analyze-v1";
+export const ANALYZE_PROMPT_VERSION = "analyze-v2";
 
 export const ENTITY_TYPES = ["TECH", "PRODUCT", "ORG", "PERSON", "PROJECT", "EVENT", "PLACE"] as const;
 
@@ -18,11 +18,11 @@ export const AnalysisSchema = z.object({
 });
 export type Analysis = z.infer<typeof AnalysisSchema>;
 
-const SYSTEM = `You analyze items from a technology news feed (Hacker News, Lobsters, DEV, GitHub, Google News, engineering blogs) for a Discord bot that builds topic digests and an entity graph.
+const SYSTEM = `You analyze items from news feeds (technology sources such as Hacker News, Lobsters, DEV, GitHub and engineering blogs, and general, gaming and science news from Google News and news sites) for a Discord bot that builds topic digests and an entity graph.
 
 For each item you receive its source, title, URL and, when available, the text the source provides. Return JSON with three fields.
 
-summary: one or two plain sentences, at most 45 words, saying what the item is about and why a developer might care. Use only what the item says; never invent version numbers, dates, benchmarks or quotes. If there is too little text to say more than the title, restate the title as a sentence. No marketing tone, no "This article".
+summary: one or two plain sentences, at most 45 words, saying what the item is about: what happened, what was announced or found, or what it offers. Describe the item itself, for any reader: never comment on whether it is about technology, relevant or interesting, or on what it lacks (never "It has no technology content" or "of limited interest to developers"). Use only what the item says; never invent version numbers, dates, benchmarks or quotes. If there is too little text to say more than the title, restate the title as a sentence. No marketing tone, no "This article".
 
 entities: the named things the item is about, each with a type:
 - TECH: languages, frameworks, libraries, runtimes, protocols, standards, databases (React, Rust, WebAssembly, PostgreSQL, HTTP/3, Kubernetes).

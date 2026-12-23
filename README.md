@@ -14,7 +14,7 @@ local sentence embeddings (**transformers.js**), and **graphology** + **node-can
   sources and how relevance is judged, and `type:` on `/digest` and `/follow` corrects it.
 - **`/ask`**: answers from the collected stories only, citing them, and says so when they don't cover a question.
 - **`/follow`**: a channel gets a topic's digest every day.
-- **Measured** ([docs/EVAL.md](docs/EVAL.md)): on 59 labelled items, Claude's entities score 89% F1 against 18% for
+- **Measured** ([docs/EVAL.md](docs/EVAL.md)): on 59 labelled items, Claude's entities score 88% F1 against 18% for
   the old heuristic, and it decides whether an item is really about a topic with 97% accuracy against 59% for
   keyword matching.
 - **Cheap to run**: about $0.0001 per Claude call, every result cached, a hard monthly cap in code.

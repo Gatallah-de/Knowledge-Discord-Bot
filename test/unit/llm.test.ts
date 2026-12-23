@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { costUsd, maxCostUsd } from "../../src/llm/pricing.js";
 import { replayFetch, requestHash } from "../../src/llm/record.js";
 import { userMessage } from "../../src/llm/analyze.js";
+import { storySystemPrompt } from "../../src/llm/storySummary.js";
 
 describe("pricing (Haiku 5.5: $0.10 in, $0.50 out, cache write 1.25x, read 0.1x per MTok)", () => {
   it("prices every token class", () => {
@@ -70,5 +71,19 @@ describe("analysis request", () => {
   it("asks for an English summary and English entity names for other languages", () => {
     expect(userMessage({ ...item, lang: "de" })).toMatch(/\nnote: the item is in German; write the summary in English and give entities their usual English names\.$/);
     expect(userMessage({ ...item, lang: "ar" })).toContain("the item is in Arabic");
+  });
+});
+
+describe("story summary prompt", () => {
+  it("frames the summary by the topic's type, and never asks for a comment on relevance", () => {
+    expect(storySystemPrompt("tech")).toContain("why it matters to developers");
+    for (const t of ["news", "gaming", "science", "other"] as const) {
+      const p = storySystemPrompt(t);
+      expect(p).not.toMatch(/developer|technology news/);
+      expect(p).toContain("never comment on it");
+    }
+    expect(storySystemPrompt("news")).toContain("a news digest");
+    expect(storySystemPrompt("gaming")).toContain("what it means for players");
+    expect(storySystemPrompt("science")).toContain("why it matters to the field");
   });
 });

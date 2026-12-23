@@ -32,6 +32,27 @@ export const STORY_ARTICLES: Array<StoryArticle & { id: string; url: string }> =
   },
 ];
 
+/** A news story (two articles about one event) for a topic of type news: summarized without a developer angle. */
+export const NEWS_STORY_TOPIC = "germany";
+export const NEWS_STORY_ARTICLES: Array<StoryArticle & { id: string; url: string }> = [
+  {
+    id: "news-story-a",
+    url: "https://news.example/germany-border-checks",
+    source: "gnews",
+    title: "Germany to scale back checks at its borders from January 1",
+    text: "The interior ministry said fewer stationary checks will be carried out at Germany's land borders from January 1, after a sharp fall in irregular crossings.",
+    contentHash: "scenario-news-a",
+  },
+  {
+    id: "news-story-b",
+    url: "https://news.example/de/grenzkontrollen",
+    source: "rss",
+    title: "Weniger Kontrollen an deutschen Grenzen ab 1. Januar",
+    text: "Das Bundesinnenministerium reduziert die stationären Kontrollen an den deutschen Landgrenzen. Stichprobenartige Kontrollen sollen weitergehen.",
+    contentHash: "scenario-news-b",
+  },
+];
+
 /** Stored stories for /ask, newest first (the order retrieval hands them to Claude). */
 export const ASK_SOURCES = [
   {

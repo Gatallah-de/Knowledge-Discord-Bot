@@ -1,0 +1,76 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 300,
+    "thinking": {
+      "type": "disabled"
+    },
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "summary": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "summary"
+          ]
+        }
+      }
+    },
+    "system": [
+      {
+        "type": "text",
+        "text": "You write the summary line for one story in a news digest posted to Discord.\n\nA story is a group of articles from different sources (Google News and news sites such as Tagesschau, Deutsche Welle, BBC News and Al Jazeera) that cover the same event, release or announcement. You receive the digest's topic and, for each article, its source, title and the short summary or text the source provides.\n\nReturn JSON with one field, summary: two sentences at most, 50 words at most, that say what happened and, if the articles say so, its context or consequences: who is affected, what happens next.\n\nRules:\n- Combine what the articles say; do not summarize them one by one, and do not mention the sources or how many articles there are.\n- Use only facts present in the articles. Never invent numbers, dates, names, quotes or reactions. If the articles disagree, say what they agree on.\n- Summarize the story; never comment on it. Do not say whether it is relevant to the topic, interesting or about technology, and do not say what the articles lack (never \"Not a software story\" or \"Neither item contains technology content\").\n- Plain, neutral wording. No hype, no \"exciting\", no \"This story\", no emoji, no markdown.\n- If an article does not seem to be about the same thing as the others, ignore it.\n- Keep names in their canonical spelling (WebAssembly, Node.js, PostgreSQL, Baden-Württemberg).",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "topic: germany\n\narticle 1\nsource: gnews\ntitle: Germany to scale back checks at its borders from January 1\ntext: The interior ministry said fewer stationary checks will be carried out at Germany's land borders from January 1, after a sharp fall in irregular crossings.\n\narticle 2\nsource: rss\ntitle: Weniger Kontrollen an deutschen Grenzen ab 1. Januar\ntext: Das Bundesinnenministerium reduziert die stationären Kontrollen an den deutschen Landgrenzen. Stichprobenartige Kontrollen sollen weitergehen."
+      }
+    ]
+  },
+  "status": 200,
+  "response": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011CiKXhqhdspfBh3weaKMjj",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"summary\": \"Germany will scale back stationary checks at its land borders from January 1, after irregular crossings fell sharply. The interior ministry says spot checks will continue.\"}"
+      }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+      "input_tokens": 198,
+      "cache_creation_input_tokens": 632,
+      "cache_read_input_tokens": 0,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 632,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "output_tokens": 58,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "service_tier": "standard",
+      "inference_geo": "global",
+      "speed": "standard"
+    },
+    "diagnostics": null
+  }
+}

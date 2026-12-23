@@ -7,6 +7,8 @@ import { runMigrations } from "../../src/db/migrate.js";
 import { configureLlm } from "../../src/llm/client.js";
 import { replayFetch } from "../../src/llm/record.js";
 import { analyzeContent } from "../../src/llm/analyze.js";
+import { storyKey, summarizeStory } from "../../src/llm/storySummary.js";
+import { NEWS_STORY_ARTICLES, NEWS_STORY_TOPIC } from "../scenarios.js";
 import { enrichItem } from "../../src/workers/enrichWorker.js";
 import { evalInputs } from "../../src/eval/dataset.js";
 import { entityNodeId } from "../../src/core/graph.js";
@@ -76,7 +78,9 @@ describe("enrichment", () => {
     expect(rows[0]).toMatchObject({ analysis_source: "llm" });
     expect(rows[0].technologies).toContain("kubernetes");
     const links = await pool.query("SELECT entity_id FROM item_entities WHERE item_id = 'eval-k4'");
-    expect(links.rows.map((r) => r.entity_id)).toContain(entityNodeId({ text: "Traefik", type: "TECH" }));
+    // Traefik is a TECH or a PROJECT, depending on the prompt version: either is linked
+    const ids = links.rows.map((r) => r.entity_id);
+    expect([entityNodeId({ text: "Traefik", type: "TECH" }), entityNodeId({ text: "Traefik", type: "PROJECT" })].some((id) => ids.includes(id))).toBe(true);
   });
 
   it("falls back to the heuristic extractor when the monthly budget is used up", async () => {
@@ -185,5 +189,31 @@ describe("backfill", () => {
     expect(await enrichItem("eval-u7")).toMatchObject({ analysis: "llm" });
     expect(await enrichItem("eval-u7")).toMatchObject({ skipped: "unchanged" });
     expect(await runMaintenance({ task: "rescore" })).toMatchObject({ backfilled: 0 });
+  });
+});
+
+describe("story summaries", () => {
+  it("summarize a news story neutrally, without a developer angle or a comment on relevance", async () => {
+    await pool.query("DELETE FROM story_summaries");
+    const summary = await summarizeStory(NEWS_STORY_TOPIC, NEWS_STORY_ARTICLES, "news");
+    expect(summary).toMatch(/border/i);
+    expect(summary).not.toMatch(/developer|software|technolog|relevan|interest/i);
+  });
+
+  it("are cached per topic type: the same articles under another type are a new summary", () => {
+    const a = NEWS_STORY_ARTICLES;
+    expect(storyKey(a, "news")).not.toBe(storyKey(a, "tech"));
+    expect(storyKey(a, "news")).toBe(storyKey([...a].reverse(), "news"));
+  });
+});
+
+describe("analysis summaries", () => {
+  it("never comment on whether an item is about technology", async () => {
+    const items = evalInputs(JSON.parse(readFileSync("test/fixtures/eval/items.json", "utf8")));
+    for (const it of items) {
+      const r = await analyzeContent(it.hash, it.input);
+      if (r.status === "skipped") throw new Error(`${it.id}: ${r.reason}`);
+      expect(r.analysis.summary, it.id).not.toMatch(/technology content|not (a )?(software|tech)|limited interest|developers? (might|may|would) care/i);
+    }
   });
 });

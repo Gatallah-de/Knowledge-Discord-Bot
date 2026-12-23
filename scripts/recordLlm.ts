@@ -17,7 +17,7 @@ import { evalInputs } from "../src/eval/dataset.js";
 import { runEval } from "../src/eval/run.js";
 import { summarizeStory } from "../src/llm/storySummary.js";
 import { answerQuestion } from "../src/llm/ask.js";
-import { ASK_OFF_TOPIC, ASK_QUESTION, ASK_SOURCES, STORY_ARTICLES, STORY_TOPIC } from "../test/scenarios.js";
+import { ASK_OFF_TOPIC, ASK_QUESTION, ASK_SOURCES, NEWS_STORY_ARTICLES, NEWS_STORY_TOPIC, STORY_ARTICLES, STORY_TOPIC } from "../test/scenarios.js";
 
 if (!env.LLM_RECORD_DIR) throw new Error("Set LLM_RECORD_DIR (e.g. test/fixtures/llm)");
 if (!env.ANTHROPIC_API_KEY) throw new Error("Set ANTHROPIC_API_KEY");
@@ -43,7 +43,8 @@ if (want("eval")) {
   console.log("eval relevance:", JSON.stringify(r.relevance.llm), "mistakes:", r.mistakes.llmRelevance.join(", "));
 }
 if (want("scenarios")) {
-  console.log("story summary:", await summarizeStory(STORY_TOPIC, STORY_ARTICLES));
+  console.log("story summary:", await summarizeStory(STORY_TOPIC, STORY_ARTICLES, "tech"));
+  console.log("news story summary:", await summarizeStory(NEWS_STORY_TOPIC, NEWS_STORY_ARTICLES, "news"));
   for (const q of [ASK_QUESTION, ASK_OFF_TOPIC]) console.log("ask:", JSON.stringify(await answerQuestion(q, ASK_SOURCES)));
 }
 console.log(`recorded ${n} analyses (and the scenarios, if asked) into ${env.LLM_RECORD_DIR}; this month's spend in this database: $${(await spentThisMonthUsd()).toFixed(6)}`);
