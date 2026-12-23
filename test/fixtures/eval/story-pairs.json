@@ -1,0 +1,85 @@
+{
+  "description": "Pairs of articles labelled as the same story or not, for story grouping. similarity: cosine of their all-MiniLM-L6-v2 embeddings (title. text), measured on the laptop on 2026-12-24. Grouping decides with it and with the entities Claude extracts (src/core/stories.ts, sameStory).",
+  "pairs": [
+    {
+      "id": "p1",
+      "topic": "germany",
+      "same": false,
+      "similarity": 0.569,
+      "note": "Two different events of one kind, merged in the live germany digest on 2026-12-24: must not merge.",
+      "a": {
+        "source": "gnews",
+        "publisher": "The Hockey News",
+        "url": "https://news.example/germany-u18-women-roster",
+        "title": "Germany Names U-18 National Team For Women's World Championships",
+        "text": "Germany Names U-18 National Team For Women's World Championships The Hockey News"
+      },
+      "b": {
+        "source": "gnews",
+        "publisher": "Pro Hockey Rumors",
+        "url": "https://news.example/germany-world-juniors-roster",
+        "title": "Germany Announces Roster For 2027 World Juniors",
+        "text": "Germany Announces Roster For 2027 World Juniors Pro Hockey Rumors"
+      }
+    },
+    {
+      "id": "p2",
+      "topic": "germany",
+      "same": true,
+      "similarity": 0.935,
+      "note": "The same article from two publishers.",
+      "a": {
+        "source": "gnews",
+        "publisher": "The Hockey News",
+        "url": "https://news.example/germany-u18-women-roster",
+        "title": "Germany Names U-18 National Team For Women's World Championships",
+        "text": "Germany Names U-18 National Team For Women's World Championships The Hockey News"
+      },
+      "b": {
+        "source": "gnews",
+        "publisher": "Yahoo",
+        "url": "https://news.example/yahoo/germany-u18-women-roster",
+        "title": "Germany Names U-18 National Team For Women's World Championships",
+        "text": "Germany Names U-18 National Team For Women's World Championships Yahoo"
+      }
+    },
+    {
+      "id": "p3",
+      "topic": "react",
+      "same": true,
+      "similarity": 0.714,
+      "note": "One release, worded differently.",
+      "a": {
+        "source": "hn",
+        "url": "https://example.com/react-20-compiler",
+        "title": "React 20 ships a compiler that removes most useMemo calls",
+        "text": "The React team released version 20 with the React Compiler enabled by default. Meta says most manual memoization in large codebases becomes unnecessary."
+      },
+      "b": {
+        "source": "lobsters",
+        "url": "https://example.org/react-20-notes",
+        "title": "Notes on the React 20 release",
+        "text": "Release notes for React 20: the compiler is on by default, the legacy context API is removed, and React Server Components are stable."
+      }
+    },
+    {
+      "id": "p4",
+      "topic": "react",
+      "same": true,
+      "similarity": 0.742,
+      "note": "One release, worded differently.",
+      "a": {
+        "source": "devto",
+        "url": "https://dev.to/example/react-compiler-default",
+        "title": "React Compiler is now on by default in React 20: what changes for your app",
+        "text": "A walkthrough of upgrading a mid-sized app to React 20, which turns on the compiler by default, and which useMemo and useCallback calls you can delete."
+      },
+      "b": {
+        "source": "lobsters",
+        "url": "https://example.org/react-20-notes",
+        "title": "Notes on the React 20 release",
+        "text": "Release notes for React 20: the compiler is on by default, the legacy context API is removed, and React Server Components are stable."
+      }
+    }
+  ]
+}

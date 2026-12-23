@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { clusterStories, storySources, type StoryItem } from "../../src/core/stories.js";
+import { clusterStories, needsEventCheck, sameStory, storySources, topicExclusions, type StoryItem } from "../../src/core/stories.js";
+import { cosine } from "../../src/embed/embedder.js";
 import { digestCustomId, formatStory, parseDigestCustomId, truncate, truncateSentences } from "../../src/bot/digestView.js";
 
 const unit = (...xs: number[]) => {
@@ -109,5 +110,54 @@ describe("digest button ids", () => {
       kind: "page",
       legacy: { topic: "react", sources: [], window: "24h", page: 0 },
     });
+  });
+});
+
+describe("sameStory", () => {
+  const llm = (entities: Array<[string, string]>, author: string | null = null) => ({
+    analysis_source: "llm",
+    entities: entities.map(([text, type]) => ({ text, type })),
+    author,
+    raw: {},
+  });
+  const exclude = topicExclusions({ topic: "germany", aliases: ["deutschland"], matchTerms: ["german", "berlin"] });
+  const u18 = llm([["Germany", "PLACE"], ["The Hockey News", "ORG"]], "The Hockey News");
+  const wjc = llm([["Germany", "PLACE"], ["World Juniors", "EVENT"], ["Pro Hockey Rumors", "ORG"]], "Pro Hockey Rumors");
+
+  it("goes by similarity alone outside the in-between band", () => {
+    expect(sameStory(u18, wjc, 0.5, exclude)).toBe(false);
+    expect(sameStory(u18, wjc, 0.85, exclude)).toBe(true);
+  });
+
+  it("in between, groups articles that share something specific, not the topic, a place or a publisher", () => {
+    expect(needsEventCheck(u18, wjc, 0.57, exclude)).toBe(true);
+    const a = llm([["Germany", "PLACE"], ["Bundestag", "ORG"]]);
+    const b = llm([["Berlin", "PLACE"], ["Bundestag", "ORG"]]);
+    expect(sameStory(a, b, 0.6, exclude)).toBe(true);
+    expect(needsEventCheck(a, b, 0.6, exclude)).toBe(false);
+    const samePublisher = llm([["Pro Hockey Rumors", "ORG"]], "Pro Hockey Rumors");
+    expect(needsEventCheck(samePublisher, wjc, 0.6, exclude)).toBe(true);
+  });
+
+  it("in between, follows Claude's same-event answer, and keeps a pair apart without one", () => {
+    expect(sameStory(u18, wjc, 0.57, exclude, 0.55, false)).toBe(false);
+    expect(sameStory(u18, wjc, 0.57, exclude, 0.55, true)).toBe(true);
+    expect(sameStory(u18, wjc, 0.57, exclude)).toBe(false);
+  });
+
+  it("groups articles Claude didn't analyze by similarity alone", () => {
+    const heuristic = { analysis_source: "heuristic", entities: [], author: null, raw: {} };
+    expect(sameStory(heuristic, wjc, 0.57, exclude)).toBe(true);
+    expect(needsEventCheck(heuristic, wjc, 0.57, exclude)).toBe(false);
+  });
+
+  it("clusters by the decided answers", () => {
+    const a = item("a", unit(1, 0.2, 0), { ...u18 } as Partial<StoryItem>);
+    const b = item("b", unit(0.6, 1, 0), { ...wjc } as Partial<StoryItem>);
+    const sim = cosine(a.vec!, b.vec!);
+    expect(sim).toBeGreaterThan(0.55);
+    expect(sim).toBeLessThan(0.8);
+    expect(clusterStories([a, b], 0.55, exclude).length).toBe(2);
+    expect(clusterStories([a, b], 0.55, exclude, new Map([["a|b", true]])).length).toBe(1);
   });
 });

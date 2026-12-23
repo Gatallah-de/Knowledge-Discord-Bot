@@ -7,6 +7,8 @@ import { runMigrations } from "../../src/db/migrate.js";
 import { configureLlm } from "../../src/llm/client.js";
 import { replayFetch } from "../../src/llm/record.js";
 import { runEval } from "../../src/eval/run.js";
+import { runPairEval, type PairFile } from "../../src/eval/pairs.js";
+import { readFileSync } from "node:fs";
 
 let result: Awaited<ReturnType<typeof runEval>>;
 
@@ -49,5 +51,17 @@ describe("evaluation set", () => {
     expect(result.relevance.llm.accuracy).toBeGreaterThanOrEqual(0.9);
     expect(result.relevance.llm.precision).toBe(1);
     expect(result.relevance.llm.accuracy).toBeGreaterThan(result.relevance.keyword.accuracy + 0.2);
+  });
+});
+
+describe("story pairs", () => {
+  it("groups each labelled pair right: different events of one kind stay apart", async () => {
+    await pool.query("DELETE FROM story_pair_checks");
+    const file = JSON.parse(readFileSync("test/fixtures/eval/story-pairs.json", "utf8")) as PairFile;
+    const r = await runPairEval(file);
+    expect(r.results.find((p) => p.id === "p1")).toMatchObject({ same: false, grouped: false });
+    expect(r.correct).toBe(r.pairs);
+    // The roster pair and the two reworded React pairs need Claude's answer; the copies don't.
+    expect(r.results.filter((p) => p.asked).map((p) => p.id)).toEqual(["p1", "p3", "p4"]);
   });
 });

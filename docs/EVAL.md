@@ -86,6 +86,23 @@ fails if Claude's scores drop.
   or pgvector score low, and "rust on cars" scores 0.40. Topics are embedded as software topics,
   so news about Germany scores low too (g3, g4, g5 at 0.26), and places inside it lower still.
 
+## Story pairs
+
+`test/fixtures/eval/story-pairs.json` holds article pairs labelled as the same story or not, with
+their similarity measured with the bot's model. The test runs the grouping rule on each, with
+Claude's entities and same-event answers replayed:
+
+| id | topic | same story? | similarity | articles | grouped |
+|---|---|---|---|---|---|
+| p1 | germany | **no** (must not merge) | 0.569 | "Germany Names U-18 National Team For Women's World Championships" / "Germany Announces Roster For 2027 World Juniors" | no (Claude) |
+| p2 | germany | yes | 0.935 | the U-18 article from The Hockey News / from Yahoo | yes (alike) |
+| p3 | react | yes | 0.714 | "React 20 ships a compiler that removes most useMemo calls" / "Notes on the React 20 release" | yes (Claude) |
+| p4 | react | yes | 0.742 | "React Compiler is now on by default in React 20" / "Notes on the React 20 release" | yes (Claude) |
+
+p1 merged in the live germany digest on 2026-12-24: its articles share only Germany (a place and
+the topic) and each one's publisher. The React pairs share only React, the topic, so shared
+entities alone would have split them too; Claude's same-event answer decides these.
+
 ## Adding items from votes
 
 The 👍/👎 buttons under digest stories collect labels from real use. To turn them into evaluation items:
