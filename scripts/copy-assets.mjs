@@ -1,12 +1,9 @@
 // Copies non-TypeScript runtime assets from src/ to dist/ (tsc only emits .js).
-import { cpSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { cpSync } from "node:fs";
 
-const assets = ["db/schema.sql", "config/sources.yml"];
+const assets = ["db/migrations", "config/sources.yml"];
 
 for (const rel of assets) {
-  const dest = `dist/${rel}`;
-  mkdirSync(dirname(dest), { recursive: true });
-  cpSync(`src/${rel}`, dest);
-  console.log(`copied src/${rel} -> ${dest}`);
+  cpSync(`src/${rel}`, `dist/${rel}`, { recursive: true });
+  console.log(`copied src/${rel} -> dist/${rel}`);
 }
