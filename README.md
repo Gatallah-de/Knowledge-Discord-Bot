@@ -9,10 +9,11 @@ it all through slash commands.
 Built with **discord.js 14**, **BullMQ** on **Redis**, **PostgreSQL** with **pgvector**, **Claude Haiku 5.5**,
 local sentence embeddings (**transformers.js**), and **graphology** + **node-canvas** for graph images.
 
-> **Status: under active rewrite.** M3 (intelligence) is done: Claude analyses with a cache and a monthly cost cap,
-> local embeddings, and a measured evaluation ([docs/EVAL.md](docs/EVAL.md)). On 40 labelled items, Claude's
-> entities score 88% F1 against 18% for the old heuristic, and it decides whether an item is really about a topic
-> with 95% accuracy against 65% for keyword matching.
+> **Status: under active rewrite.** M4 (Discord UX) is done: digests grouped into stories with one summary each,
+> `/ask` with cited answers, `/follow` for daily posts, Discord-managed permissions and rate limits. Measured
+> quality is in [docs/EVAL.md](docs/EVAL.md): on 40 labelled items, Claude's entities score 88% F1 against 18% for
+> the old heuristic, and it decides whether an item is really about a topic with 95% accuracy against 65% for
+> keyword matching.
 
 ---
 
@@ -20,14 +21,17 @@ local sentence embeddings (**transformers.js**), and **graphology** + **node-can
 
 | Command | What it does |
 |---|---|
-| `/digest topic [window] [sources]` | Queues an ingest for the topic, then shows the top-scored items with Prev/Next/Refresh buttons |
+| `/digest topic [window] [sources]` | The topic's top stories: articles about the same thing are grouped across sources, each story gets one summary; Prev/Next/Refresh buttons |
+| `/ask question [topic]` | Answers from the stored stories only, citing them as [1], [2]…; says so when they don't cover the question |
+| `/follow add|remove|list` | A channel gets a topic's digest every day at an hour (UTC). Defaults to members with Manage Channels; adjustable in Server Settings → Integrations |
 | `/graph topic [max] [format] [window]` | Entity co-occurrence graph as text, or as a PNG (ForceAtlas2 layout, Louvain communities) |
 | `/entities topic [limit]` | Debug: recent items with extracted entities; full rows attached as JSON |
 | `/inspect id` | Debug: one stored item, including canonical URL, duplicate link and score |
 | `/sources` | Lists registered and enabled sources |
-| `/schedule topic sources window when` | Admin only: schedules a digest post to a webhook |
 
 Commands are registered on every startup: to `DEV_GUILD_ID` if set (instant), otherwise globally (can take up to an hour).
+`/digest`, `/graph`, `/ask` and `/follow` allow `RATE_LIMIT_PER_MINUTE` uses per user each (default 4), and `/ask` has a
+bot-wide daily cap (`ASK_DAILY_LIMIT`, default 100).
 
 ## Architecture
 
@@ -58,6 +62,13 @@ Discord ──▶ bot (src/bot) ──publish──▶ [ingest] ──▶ [enric
 - **Relevance** (`src/embed`): an item stays in a topic's digest if Claude lists the topic among its technologies,
   or, for items Claude did not analyze, if its embedding is close enough to the topic's. Embeddings are computed
   in-process (no API, no cost) and stored with pgvector.
+- **Stories** (`src/core/stories.ts`): a digest groups articles about the same thing (embedding similarity ≥ 0.55,
+  measured: same-story pairs 0.57–0.82, related ones 0.26–0.43). A story with several articles gets one Claude
+  summary, cached by its articles' content.
+- **/ask** (`src/llm/ask.ts`): the question's nearest stored stories (pgvector), and Claude answers from those alone
+  with numbered citations.
+- **/follow** (`src/core/subscriptions.ts`): each subscription drives a daily job scheduler that posts the digest to
+  its channel through the bot's REST API; startup reconciles schedulers with the table.
 - **Scoring** (`src/core/scoring.ts`): a story is scored on its primary from all its copies: recency, best
   engagement, number of sources. The breakdown is stored in `score_details`. Recency decays, so a scheduled
   maintenance job rescores the last 30 days every `RESCORE_EVERY_MINUTES`.
@@ -132,7 +143,6 @@ credentials).
 
 ## Known issues
 
-- Digests are lists of items; grouping related stories and summarizing them comes in M4.
 - The heuristic fallback extractor is noisy (10% precision on the evaluation set); it only runs without a key or
   past the monthly budget.
 
@@ -142,7 +152,7 @@ credentials).
 2. **M1, foundation**: validated config, real migrations, tested source adapters (HN fixed; Lobsters, dev.to and RSS added; Reddit removed), integration tests, BullMQ 6 *(done)*
 3. **M2, pipeline correctness**: topics as a relation, working dedupe, refreshable jobs, scheduled rescoring, derived graph *(done)*
 4. **M3, intelligence**: Claude entities and summaries (cached per item, monthly cost cap), local embeddings in pgvector, evaluation *(done)*
-5. **M4, Discord UX**: clustered digests, `/ask` with citations, `/follow` subscriptions, rate limits
+5. **M4, Discord UX**: story digests with summaries, `/ask` with citations, `/follow` subscriptions, rate limits *(done)*
 6. **M5, ship**: self-hosted deployment, monitoring, demo
 
 ## Invite
