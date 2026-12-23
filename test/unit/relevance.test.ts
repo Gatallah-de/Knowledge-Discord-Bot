@@ -37,6 +37,32 @@ describe("judgeRelevance", () => {
     expect(judgeRelevance("react", { technologies: ["vue"], entities: [{ text: "React", type: "TECH" }], similarity: null })).toBe(false);
   });
 
+  it("judges by the topic's type", () => {
+    const none = { technologies: [] as string[], similarity: null };
+    // news: an entity equal to the topic or an alias, of any kind; look-alikes are not equal
+    const de = { type: "news" as const, aliases: ["deutschland", "ألمانيا"] };
+    expect(judgeRelevance("germany", { ...none, ...de, entities: [{ text: "Deutschland", type: "PLACE" }] })).toBe(true);
+    expect(judgeRelevance("germany", { ...none, ...de, entities: [{ text: "ألمانيا", type: "PLACE" }] })).toBe(true);
+    expect(judgeRelevance("germany", { ...none, ...de, entities: [{ text: "Germany's Got Talent", type: "PRODUCT" }] })).toBe(false);
+    // gaming: a game named after the topic counts, a person or company named after it doesn't
+    const g = { type: "gaming" as const, aliases: ["the legend of zelda"] };
+    const totk = { text: "The Legend of Zelda: Tears of the Kingdom", type: "PRODUCT" };
+    expect(judgeRelevance("zelda", { ...none, ...g, entities: [totk] })).toBe(true);
+    expect(judgeRelevance("zelda", { ...none, ...g, entities: [{ text: "Zelda Williams", type: "PERSON" }] })).toBe(false);
+    expect(judgeRelevance("zelda", { ...none, ...g, entities: [{ text: "Zelda's Pizzeria", type: "ORG" }] })).toBe(false);
+    // science: aliases (the full name of an abbreviation)
+    const j = { type: "science" as const, aliases: ["james webb space telescope"] };
+    expect(judgeRelevance("jwst", { ...none, ...j, entities: [{ text: "James Webb Space Telescope", type: "PRODUCT" }] })).toBe(true);
+    expect(judgeRelevance("jwst", { ...none, ...j, entities: [{ text: "JWST Logistics", type: "ORG" }] })).toBe(false);
+    // the tag-feed rule is for software topics only
+    expect(judgeRelevance("zelda", { ...none, ...g, fromTagFeed: true })).toBe(false);
+  });
+
+  it("frames the embedded topic by its type", () => {
+    expect(topicProfile("germany", "news", ["deutschland"])).toBe("germany, deutschland: news, current affairs, politics, society");
+    expect(topicProfile("football", "other")).toBe("football");
+  });
+
   it("falls back to embedding similarity, then to unknown", () => {
     expect(judgeRelevance("rust", { technologies: null, similarity: SIMILARITY_THRESHOLD + 0.01 })).toBe(true);
     expect(judgeRelevance("rust", { technologies: null, similarity: SIMILARITY_THRESHOLD - 0.01 })).toBe(false);

@@ -13,6 +13,16 @@ import { sourcesConfig } from "../../config/index.js";
 import { env, type WindowOpt } from "../../config/env.js";
 import { buildDigest, buildDigestPage, parseDigestCustomId, type DigestMessage, type DigestState } from "../digestView.js";
 import { getSnapshot } from "../../core/digestSnapshot.js";
+import {
+  TOPIC_TYPE_LABELS,
+  TOPIC_TYPES,
+  isTopicType,
+  resolveTopic,
+  setTopicType,
+  sourcesForTopic,
+  sourcesForType,
+} from "../../core/topicType.js";
+import { rejudgeTopic } from "../../embed/relevance.js";
 import { checkRateLimit } from "../rateLimit.js";
 import { log } from "../../util/logger.js";
 
@@ -20,7 +30,9 @@ import { log } from "../../util/logger.js";
 const JUDGEMENT_WAIT_MS = 12_000;
 
 const ALLOWED_SOURCES = (sourcesConfig.enabled ?? []).map((s) => s.toLowerCase());
-const DEFAULT_SOURCES = (env.DEFAULT_SOURCES.length ? env.DEFAULT_SOURCES : ALLOWED_SOURCES).map((s) => s.toLowerCase());
+
+/** The type option's choices, shared with /follow. */
+export const TYPE_CHOICES = TOPIC_TYPES.map((t) => ({ name: TOPIC_TYPE_LABELS[t], value: t }));
 
 export const data = new SlashCommandBuilder()
   .setName("digest")
@@ -36,19 +48,30 @@ export const data = new SlashCommandBuilder()
   .addStringOption((o) =>
     o
       .setName("sources")
-      .setDescription(`Comma list: ${ALLOWED_SOURCES.join(", ")}`)
+      .setDescription(`Comma list: ${ALLOWED_SOURCES.join(", ")} (default: the topic type's sources)`)
       .setMaxLength(60)
       .setAutocomplete(true),
+  )
+  .addStringOption((o) =>
+    o
+      .setName("type")
+      .setDescription("Correct the topic's type (picks sources and relevance; default: classified automatically)")
+      .addChoices(...TYPE_CHOICES),
   );
 
-/** The user's comma list, restricted to enabled sources; empty or invalid → the defaults. */
+/** The user's comma list, restricted to enabled sources; empty when none is valid (→ the type's sources). */
 export function parseSources(raw: string | null): string[] {
   const list = (raw ?? "")
     .split(",")
     .map((s) => s.trim().toLowerCase())
     .filter((s) => s && (ALLOWED_SOURCES.length === 0 || ALLOWED_SOURCES.includes(s)));
-  const unique = [...new Set(list)];
-  return unique.length ? unique : DEFAULT_SOURCES;
+  return [...new Set(list)];
+}
+
+/** The type option: a correction is stored, and the topic's items are judged again under it. */
+export async function applyTypeOption(topic: string, type: string | null): Promise<void> {
+  if (!isTopicType(type)) return;
+  if (await setTopicType(topic, type)) await rejudgeTopic(topic);
 }
 
 export async function execute(i: ChatInputCommandInteraction) {
@@ -59,12 +82,15 @@ export async function execute(i: ChatInputCommandInteraction) {
   }
   if (!(await checkRateLimit(i, "digest"))) return;
   const window = (i.options.getString("window") as WindowOpt | null) ?? env.DEFAULT_WINDOW;
-  const sources = parseSources(i.options.getString("sources"));
+  const chosen = parseSources(i.options.getString("sources"));
   // Only an explicit choice filters the digest; by default every source is shown.
-  const st: DigestState = { topic, sources: i.options.getString("sources") ? sources : [], window, page: 0 };
+  const st: DigestState = { topic, sources: chosen, window, page: 0 };
 
   await i.deferReply();
   try {
+    await applyTypeOption(topic, i.options.getString("type"));
+    const info = await resolveTopic(topic); // classified by Claude on first use
+    const sources = chosen.length ? chosen : sourcesForType(info.type);
     const jobId = await publishIngest({ topic, sources, window });
     await waitForIngest(jobId, 2500);
     // Let Claude judge new items before the result set is taken; what isn't judged by then is
@@ -91,7 +117,7 @@ export async function handleButton(i: ButtonInteraction): Promise<void> {
       const snap = await getSnapshot(btn.snapshot);
       if (!snap) d = null;
       else {
-        const sources = snap.sources.length ? snap.sources : DEFAULT_SOURCES;
+        const sources = snap.sources.length ? snap.sources : await sourcesForTopic(snap.topic);
         await waitForIngest(await publishIngest({ topic: snap.topic, sources, window: snap.window }), 2500);
         await waitForJudgement(snap.topic, snap.sources.length ? snap.sources : undefined, snap.window, JUDGEMENT_WAIT_MS);
         d = await buildDigest({ topic: snap.topic, sources: snap.sources, window: snap.window, page: btn.page }, { title: snap.title ?? undefined });
@@ -120,7 +146,7 @@ export async function autocomplete(i: AutocompleteInteraction) {
   const already = new Set(parts.slice(0, -1).map((s) => s.toLowerCase()));
   const needle = (parts.at(-1) ?? "").toLowerCase();
   const prefix = parts.slice(0, -1).join(", ");
-  const options = (ALLOWED_SOURCES.length ? ALLOWED_SOURCES : DEFAULT_SOURCES)
+  const options = ALLOWED_SOURCES
     .filter((s) => !already.has(s) && s.startsWith(needle))
     .slice(0, 25);
   await i.respond(options.map((s) => ({ name: s, value: prefix ? `${prefix}, ${s}` : s })));

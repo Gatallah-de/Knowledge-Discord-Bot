@@ -2,6 +2,7 @@
 import { topicMatcher } from "../core/topicMatch.js";
 import { judgeRelevance, SIMILARITY_THRESHOLD, TAG_FEED_SOURCES, type Entity } from "../embed/relevance.js";
 import type { EvalItem } from "./dataset.js";
+import type { TopicType } from "../core/topicType.js";
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, "");
 
@@ -46,11 +47,14 @@ export function keywordRelevant(item: EvalItem): boolean {
   return topicMatcher(item.topic)(`${item.title} ${item.text}`);
 }
 
-export function llmRelevant(item: EvalItem, technologies: string[], entities: Entity[] = []): boolean {
-  return (
-    judgeRelevance(item.topic, { technologies, entities, similarity: null, fromTagFeed: TAG_FEED_SOURCES.has(item.source) }) ===
-    true
-  );
+export function llmRelevant(
+  item: EvalItem,
+  technologies: string[],
+  entities: Entity[] = [],
+  topic: { type: TopicType; aliases: string[] } = { type: "tech", aliases: [] },
+): boolean {
+  const signals = { technologies, entities, similarity: null, fromTagFeed: TAG_FEED_SOURCES.has(item.source), ...topic };
+  return judgeRelevance(item.topic, signals) === true;
 }
 
 export function embeddingRelevant(item: EvalItem, similarity: number, threshold = SIMILARITY_THRESHOLD): boolean {

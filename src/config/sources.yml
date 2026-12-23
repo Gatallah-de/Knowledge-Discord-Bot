@@ -7,6 +7,15 @@ enabled:
   - devto
   - rss
 
+# Which sources an ingest queries, by topic type (src/core/topicType.ts). Each topic is
+# classified once (tech, news, gaming, science, other); /digest and /follow can override it.
+types:
+  tech: [hn, github, lobsters, devto, rss]
+  news: [gnews]
+  gaming: [gnews]
+  science: [gnews]
+  other: [gnews, hn]
+
 # Generic RSS/Atom feeds for the `rss` source. Entries are kept when their title or
 # summary mentions the topic.
 rss:

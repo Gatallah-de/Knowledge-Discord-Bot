@@ -22,8 +22,22 @@ afterAll(async () => {
 });
 
 describe("evaluation set", () => {
-  it("covers 51 labelled items", () => {
-    expect(result.items).toBe(51);
+  it("covers 59 labelled items", () => {
+    expect(result.items).toBe(59);
+  });
+
+  it("classifies each topic's type", () => {
+    expect(result.types).toEqual({
+      react: "tech",
+      rust: "tech",
+      kubernetes: "tech",
+      postgresql: "tech",
+      python: "tech",
+      webassembly: "tech",
+      germany: "news",
+      zelda: "gaming",
+      jwst: "science",
+    });
   });
 
   it("Claude extracts entities far better than the heuristic", () => {

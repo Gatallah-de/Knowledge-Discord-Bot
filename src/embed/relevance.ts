@@ -6,27 +6,38 @@
 // - entities: the other named things Claude says it is about (places, organizations, people,
 //   products, events), so topics that aren't software ("germany", "nasa") work too; for a
 //   topic that is a region, places inside it count too (Berlin for "germany", src/llm/places.ts)
+// How the entities count depends on the topic's type (src/core/topicType.ts).
 // - similarity: cosine similarity between the item's embedding and the topic's
 import { pool } from "../db/pg.js";
 import { normalizeTopic, topicMatcher, topicTerms } from "../core/topicMatch.js";
 import { cosine, embedOne, getEmbedder, toVector } from "./embedder.js";
 import { anyPlaceInside } from "../llm/places.js";
+import { resolveTopic, type TopicType } from "../core/topicType.js";
 
 /** Below this similarity an item without a Claude analysis is treated as off-topic. */
 export const SIMILARITY_THRESHOLD = 0.3;
 
-/** The text a topic is embedded as: the bot is about software, so say so. */
-export function topicProfile(topic: string): string {
-  const terms = [...new Set([normalizeTopic(topic), ...topicTerms(topic)])].join(", ");
-  return `${terms}: software development, programming, technology`;
+/** What a topic of each type is about, for the embedding fallback. */
+const TYPE_PROFILES: Record<TopicType, string> = {
+  tech: "software development, programming, technology",
+  news: "news, current affairs, politics, society",
+  gaming: "video games, gaming",
+  science: "science, space, research",
+  other: "",
+};
+
+/** The text a topic is embedded as: its names, and what topics of its type are about. */
+export function topicProfile(topic: string, type: TopicType = "tech", aliases: string[] = []): string {
+  const terms = [...new Set([normalizeTopic(topic), ...topicTerms(topic), ...aliases])].join(", ");
+  return TYPE_PROFILES[type] ? `${terms}: ${TYPE_PROFILES[type]}` : terms;
 }
 
 const cache = new Map<string, Promise<number[]>>();
-export function topicEmbedding(topic: string): Promise<number[]> {
-  const key = normalizeTopic(topic);
+export function topicEmbedding(topic: string, type: TopicType = "tech", aliases: string[] = []): Promise<number[]> {
+  const key = `${type}:${normalizeTopic(topic)}:${aliases.join(",")}`;
   let v = cache.get(key);
   if (!v) {
-    v = embedOne(topicProfile(key));
+    v = embedOne(topicProfile(topic, type, aliases));
     v.catch(() => cache.delete(key));
     cache.set(key, v);
   }
@@ -43,29 +54,50 @@ export const TAG_FEED_SOURCES = new Set(["devto", "lobsters"]);
  * Bump when judgeRelevance changes: maintenance re-judges items judged by an older rule
  * (item_topics.judged_with), so stored digests follow the new rule.
  */
-export const RELEVANCE_RULE_VERSION = "relevance-v3";
+export const RELEVANCE_RULE_VERSION = "relevance-v4";
 
 export type Entity = { text: string; type: string };
 
-/** A named thing Claude says the item is about, other than a technology, is the topic. */
-function entityMatches(topic: string, entities: Entity[] | null | undefined): boolean {
+/**
+ * A named thing Claude says the item is about is the topic (or one of its aliases):
+ * - tech: equal, and not a TECH entity: those are left to `technologies`, which leaves out
+ *   passing mentions;
+ * - news: equal: "Germany's Got Talent" and "New Germany" are not Germany;
+ * - gaming, science, other: equal, or for a game, mission, project or technology the topic
+ *   is a word of its name ("The Legend of Zelda", "Artemis II"); people and organizations
+ *   must be equal, so "Zelda Williams" and "Zelda's Pizzeria" are not zelda.
+ */
+const NAMED_AFTER_TOPIC = new Set(["PRODUCT", "EVENT", "PROJECT", "TECH"]);
+
+function entityMatches(topic: string, type: TopicType, entities: Entity[] | null | undefined, aliases: string[]): boolean {
   if (!entities?.length) return false;
-  const t = normalizeTopic(topic);
-  // TECH entities are left to `technologies`, which leaves out passing mentions.
-  return entities.some((e) => e.type !== "TECH" && normalizeTopic(e.text) === t);
+  const names = [normalizeTopic(topic), ...aliases.map(normalizeTopic)];
+  const equal = (e: Entity) => names.includes(normalizeTopic(e.text));
+  if (type === "tech") return entities.some((e) => e.type !== "TECH" && equal(e));
+  if (type === "news") return entities.some(equal);
+  const matchers = names.map((n) => topicMatcher(n));
+  return entities.some((e) => equal(e) || (NAMED_AFTER_TOPIC.has(e.type) && matchers.some((m) => m(e.text))));
 }
 
-export function judgeRelevance(
-  topic: string,
-  signals: { technologies: string[] | null; similarity: number | null; fromTagFeed?: boolean; entities?: Entity[] | null },
-): boolean | null {
+export type RelevanceSignals = {
+  technologies: string[] | null;
+  similarity: number | null;
+  fromTagFeed?: boolean;
+  entities?: Entity[] | null;
+  /** The topic's type (src/core/topicType.ts); tech when not given. */
+  type?: TopicType;
+  aliases?: string[];
+};
+
+export function judgeRelevance(topic: string, signals: RelevanceSignals): boolean | null {
+  const type = signals.type ?? "tech";
   if (signals.technologies) {
     const matches = topicMatcher(topic);
     if (signals.technologies.some((t) => matches(t))) return true;
-    if (entityMatches(topic, signals.entities)) return true;
+    if (entityMatches(topic, type, signals.entities, signals.aliases ?? [])) return true;
     // No technologies at all usually means too little text to tell (a DEV title alone);
     // a tag feed's own tag then decides. Look-alikes come from search, not tag feeds.
-    return signals.technologies.length === 0 && signals.fromTagFeed === true;
+    return type === "tech" && signals.technologies.length === 0 && signals.fromTagFeed === true;
   }
   if (signals.similarity != null) return signals.similarity >= SIMILARITY_THRESHOLD;
   return null; // unknown: shown
@@ -87,21 +119,34 @@ export async function scoreItemTopics(itemId: string, onlyTopic?: string): Promi
     [itemId, onlyTopic ? normalizeTopic(onlyTopic) : null],
   );
   for (const r of rows) {
+    const info = await resolveTopic(r.topic);
     const vec = r.embedding ? (JSON.parse(r.embedding) as number[]) : null;
-    const similarity = vec ? cosine(vec, await topicEmbedding(r.topic)) : null;
+    const similarity = vec ? cosine(vec, await topicEmbedding(r.topic, info.type, info.aliases)) : null;
     const relevant = judgeRelevance(r.topic, {
       technologies: r.technologies,
       similarity: getEmbedder().semantic ? similarity : null,
       fromTagFeed: TAG_FEED_SOURCES.has(r.source),
       entities: Array.isArray(r.entities) ? r.entities : null,
+      type: info.type,
+      aliases: info.aliases,
     });
-    // Not matched directly: for a region topic, a place inside it (asked once per place, cached).
-    const relevantNow = relevant === false && Array.isArray(r.entities) && (await anyPlaceInside(r.topic, r.entities)) ? true : relevant;
+    // Not matched directly: for a news topic that is a region, a place inside it (asked once
+    // per place, cached).
+    const relevantNow =
+      relevant === false && info.type === "news" && Array.isArray(r.entities) && (await anyPlaceInside(r.topic, r.entities)) ? true : relevant;
     await pool.query(
       "UPDATE item_topics SET relevance = $3, relevant = $4, judged_with = $5 WHERE item_id = $1 AND topic = $2",
       [itemId, r.topic, similarity, relevantNow, RELEVANCE_RULE_VERSION],
     );
   }
+}
+
+/** Re-judge every item found for the topic (after its type changed). Returns how many. */
+export async function rejudgeTopic(topicRaw: string): Promise<number> {
+  const topic = normalizeTopic(topicRaw);
+  const { rows } = await pool.query<{ item_id: string }>("SELECT item_id FROM item_topics WHERE topic = $1", [topic]);
+  for (const r of rows) await scoreItemTopics(r.item_id, topic);
+  return rows.length;
 }
 
 export { toVector };

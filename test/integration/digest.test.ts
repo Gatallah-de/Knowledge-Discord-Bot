@@ -12,6 +12,7 @@ import { buildDigest, buildDigestPage } from "../../src/bot/digestView.js";
 import { deleteOldSnapshots } from "../../src/core/digestSnapshot.js";
 import { RELEVANCE_RULE_VERSION } from "../../src/embed/relevance.js";
 import { waitForJudgement } from "../../src/db/items.js";
+import { clearTopicTypeCache } from "../../src/core/topicType.js";
 import { STORY_ARTICLES, STORY_TOPIC } from "../scenarios.js";
 
 const basis = (k: number) => Array.from({ length: 384 }, (_, i) => (i === k ? 1 : 0));
@@ -33,6 +34,12 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await pool.query("DELETE FROM items; DELETE FROM story_summaries; DELETE FROM llm_calls; DELETE FROM digest_snapshots");
+  // The topic's type is known, so the only Claude calls here are story summaries.
+  await pool.query(
+    "INSERT INTO topic_types (topic, type, decided_by) VALUES ($1, 'tech', 'user') ON CONFLICT (topic) DO UPDATE SET type = 'tech'",
+    [STORY_TOPIC],
+  );
+  clearTopicTypeCache();
   replay = replayFetch("test/fixtures/llm");
   configureLlm({ apiKey: "replay-only", fetch: replay });
   for (const [n, a] of STORY_ARTICLES.entries()) {

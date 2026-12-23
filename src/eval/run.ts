@@ -5,6 +5,7 @@ import { analyzeContent, type Analysis } from "../llm/analyze.js";
 import { cosine, getEmbedder } from "../embed/embedder.js";
 import { topicEmbedding } from "../embed/relevance.js";
 import { anyPlaceInside } from "../llm/places.js";
+import { resolveTopic, type TopicType } from "../core/topicType.js";
 import { evalInputs, type EvalFile } from "./dataset.js";
 import { embeddingRelevant, keywordRelevant, llmRelevant, scoreEntities, scoreRelevance } from "./metrics.js";
 
@@ -22,7 +23,10 @@ export async function runEval(opts: { embeddings: boolean }) {
   const similarity = new Map<string, number>();
   if (opts.embeddings) {
     const vecs = await getEmbedder().embed(set.map((s) => `${s.item.title}. ${s.item.text}`));
-    for (const [i, s] of set.entries()) similarity.set(s.id, cosine(vecs[i], await topicEmbedding(s.item.topic)));
+    for (const [i, s] of set.entries()) {
+      const t = await resolveTopic(s.item.topic);
+      similarity.set(s.id, cosine(vecs[i], await topicEmbedding(s.item.topic, t.type, t.aliases)));
+    }
   }
 
   const entityRows = (pick: (id: string) => string[]) => set.map((s) => ({ gold: s.item.entities, predicted: pick(s.id) }));
@@ -33,9 +37,13 @@ export async function runEval(opts: { embeddings: boolean }) {
   };
   // Claude's judgement, as scoreItemTopics makes it: the analysis, then places inside a region topic.
   const llmJudged = new Map<string, boolean>();
+  const types = new Map<string, TopicType>();
   for (const s of set) {
     const a = analyses.get(s.id)!;
-    llmJudged.set(s.id, llmRelevant(s.item, a.technologies, a.entities) || (await anyPlaceInside(s.item.topic, a.entities)));
+    const t = await resolveTopic(s.item.topic);
+    types.set(s.item.topic, t.type);
+    const direct = llmRelevant(s.item, a.technologies, a.entities, t);
+    llmJudged.set(s.id, direct || (t.type === "news" && (await anyPlaceInside(s.item.topic, a.entities))));
   }
   const rel = (pred: (s: (typeof set)[number]) => boolean) => scoreRelevance(set.map((s) => ({ gold: s.item.relevant, predicted: pred(s) })));
   const relevance = {
@@ -49,5 +57,5 @@ export async function runEval(opts: { embeddings: boolean }) {
       ? set.filter((s) => embeddingRelevant(s.item, similarity.get(s.id)!) !== s.item.relevant).map((s) => `${s.id} (${similarity.get(s.id)!.toFixed(2)})`)
       : [],
   };
-  return { items: set.length, entities, relevance, mistakes, analyses, similarity };
+  return { items: set.length, entities, relevance, mistakes, analyses, similarity, types: Object.fromEntries(types) };
 }

@@ -9,19 +9,16 @@ describe("loadEnv", () => {
   it("applies defaults", () => {
     const e = loadEnv(base);
     expect(e).toMatchObject({ NODE_ENV: "development", LOG_LEVEL: "info", DEFAULT_WINDOW: "24h", RETENTION_DAYS: 90 });
-    expect(e.DEFAULT_SOURCES).toEqual([]);
     expect(e).toMatchObject({ LLM_MODEL: "claude-haiku-5-5", LLM_MONTHLY_BUDGET_USD: 5, ASK_DAILY_LIMIT: 100 });
   });
 
-  it("parses lists and numbers, and treats empty strings as unset", () => {
+  it("parses numbers, and treats empty strings as unset", () => {
     const e = loadEnv({
       ...base,
-      DEFAULT_SOURCES: " hn , devto ",
       RETENTION_DAYS: "30",
       DISCORD_TOKEN: "",
       ANTHROPIC_API_KEY: "",
     });
-    expect(e.DEFAULT_SOURCES).toEqual(["hn", "devto"]);
     expect(e.RETENTION_DAYS).toBe(30);
     expect(e.DISCORD_TOKEN).toBeUndefined();
     expect(e.ANTHROPIC_API_KEY).toBeUndefined();

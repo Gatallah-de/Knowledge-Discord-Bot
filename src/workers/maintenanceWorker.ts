@@ -5,7 +5,7 @@ import { GRAPH_WINDOW_DAYS } from "../core/graph.js";
 import { pool } from "../db/pg.js";
 import { enqueueEnrich, enqueueGraph, enqueueIngest } from "../queue/enqueue.js";
 import { followedTopics } from "../core/subscriptions.js";
-import { defaultSources } from "../config/index.js";
+import { sourcesForTopic } from "../core/topicType.js";
 import { getQueue, makeWorker } from "../queue/client.js";
 import { JOBS, type MaintenanceJob } from "../queue/jobs.js";
 import { log } from "../util/logger.js";
@@ -52,7 +52,7 @@ export async function runMaintenance(
   );
   for (const r of missing.rows) await enqueueEnrich(r.id);
   const followed = await followedTopics();
-  for (const topic of followed) await enqueueIngest({ topic, sources: defaultSources(), window: "24h" });
+  for (const topic of followed) await enqueueIngest({ topic, sources: await sourcesForTopic(topic), window: "24h" });
   const backfilled = missing.rows.length;
   const snapshotsDeleted = await deleteOldSnapshots();
   log.info(
