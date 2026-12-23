@@ -3,6 +3,7 @@ import type {
   AutocompleteInteraction,
   SlashCommandBuilder,
   SlashCommandOptionsOnlyBuilder,
+  SlashCommandSubcommandsOnlyBuilder,
 } from "discord.js";
 
 /** Standard signature for a slash command handler. */
@@ -15,7 +16,7 @@ export type AutocompleteHandler = (i: AutocompleteInteraction) => Promise<void>;
  * Accept both SlashCommandBuilder and SlashCommandOptionsOnlyBuilder – Discord.js returns either.
  */
 export type SlashCommandModule = {
-  data: SlashCommandBuilder | SlashCommandOptionsOnlyBuilder;
+  data: SlashCommandBuilder | SlashCommandOptionsOnlyBuilder | SlashCommandSubcommandsOnlyBuilder;
   execute: SlashHandler;
   autocomplete?: AutocompleteHandler;
 };

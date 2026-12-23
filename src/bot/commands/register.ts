@@ -5,22 +5,24 @@ import { Routes } from "discord-api-types/v10";
 import { discordEnv } from "../../config/env.js";
 
 import * as digest from "./digest.js";
-import * as schedule from "./schedule.js";
 import * as sources from "./sources.js";
 import * as inspect from "./inspect.js";
 import * as graph from "./graph.js";
 import * as entities from "./entities.js";
+import * as ask from "./ask.js";
+import * as followCmd from "./follow.js";
 
 import type { SlashCommandModule } from "./_types.js";
 
 /** Register your command modules here */
 const modules: Record<string, SlashCommandModule> = {
   digest,
-  schedule,
   sources,
   inspect,
   graph,
   entities,
+  ask,
+  follow: followCmd,
 };
 
 type SlashJSON = ReturnType<SlashCommandBuilder["toJSON"]>;

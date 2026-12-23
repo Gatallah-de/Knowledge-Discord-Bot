@@ -6,8 +6,8 @@ are bound to `127.0.0.1` on `55432` and `56379` for local tools only; Discord bo
 
 | Service | What it does | Data |
 |---|---|---|
-| `postgres` | Postgres 16 | volume `knowledge-bot_pgdata` |
-| `redis` | Queues, job schedulers (`/schedule`, rescoring) | volume `knowledge-bot_redisdata` (append-only file) |
+| `postgres` | Postgres 16 with pgvector | volume `knowledge-bot_pgdata` |
+| `redis` | Queues, job schedulers (`/follow` posts, rescoring), rate limits | volume `knowledge-bot_redisdata` (append-only file) |
 | `bot` | Discord bot and all workers; applies migrations on start | logs in volume `knowledge-bot_botlogs` |
 | `backup` | Daily `pg_dump`, kept for 14 days | host directory `./backups` |
 
@@ -31,9 +31,8 @@ In the [Discord Developer Portal](https://discord.com/developers/applications):
 4. In Discord, turn on **User Settings → Advanced → Developer Mode**. Then:
    - Right-click your server → **Copy Server ID**: that's `DEV_GUILD_ID`. Commands registered to one server appear
      at once; without it they register globally, which can take up to an hour.
-   - Optional: right-click a role → **Copy Role ID** for `ADMIN_ROLE_IDS` (who may use `/schedule`).
-5. For `/schedule`: open the channel's **Edit Channel → Integrations → Webhooks → New Webhook** and copy its URL into
-   `DIGEST_WEBHOOK_URL`. Scheduled digests are posted there.
+5. Who may use `/follow` is set in Discord, not in `.env`: by default members with **Manage Channels**. To change
+   it, open **Server Settings → Integrations →** the bot **→ /follow** and allow or deny roles and channels.
 
 ## 2. Install
 
@@ -53,8 +52,6 @@ Edit `.env`:
 | `DEV_GUILD_ID` | your server ID |
 | `POSTGRES_PASSWORD` | a long random value: `openssl rand -hex 24`. Only takes effect when the database volume is first created |
 | `KB_BACKUP_UID`, `KB_BACKUP_GID` | the output of `id -u` and `id -g`, so dumps belong to you |
-| `ADMIN_ROLE_IDS` | optional, comma-separated role IDs allowed to use `/schedule` |
-| `DIGEST_WEBHOOK_URL` | optional, the webhook from step 1.5 |
 | `GITHUB_TOKEN` | optional: a fine-grained token with no permissions. It raises GitHub search from 10 to 30 requests a minute |
 | `ANTHROPIC_API_KEY` | optional: a Claude API key for summaries, typed entities and topic relevance. Without it the bot uses its heuristic extractor |
 | `LLM_MONTHLY_BUDGET_USD` | the hard monthly cap enforced in code (default 5). Set a spending limit in the Claude Console as well |
@@ -67,7 +64,7 @@ working defaults (see the comments in `.env.example`).
 ```bash
 docker compose up -d --build
 docker compose ps                 # all four services "running" (postgres/redis "healthy")
-docker compose logs -f bot        # "migrations complete", "[commands] Registered 6 command(s)", "bot ready"
+docker compose logs -f bot        # "migrations complete", "[commands] Registered 7 command(s)", "bot ready"
 ```
 
 Then try `/sources` and `/digest topic:rust` in your server.
@@ -138,7 +135,7 @@ if (guild) console.log("guild: ", names(await rest.get(Routes.applicationGuildCo
 '
 ```
 
-Expect `global: (none)` and the six commands under `guild:`. The Discord client may need a restart (Ctrl+R) to
+Expect `global: (none)` and the seven commands under `guild:`. The Discord client may need a restart (Ctrl+R) to
 drop the old entries. If you later remove `DEV_GUILD_ID` to go global, clear the guild commands the same way, with
 `Routes.applicationGuildCommands(app, guild)` in the `put`.
 
@@ -147,4 +144,5 @@ drop the old entries. If you later remove `DEV_GUILD_ID` to go global, clear the
 - If the lid closes and the laptop sleeps, the bot goes offline until it wakes. To keep it running with the lid
   closed, set `HandleLidSwitch=ignore` (and `HandleLidSwitchExternalPower=ignore`) in `/etc/systemd/logind.conf`,
   then run `sudo systemctl restart systemd-logind`.
-- `/schedule` times are server time (UTC in the container).
+- `/follow` hours are UTC. A post that falls due while the laptop is asleep or off stays queued and is sent as soon
+  as the bot is back.

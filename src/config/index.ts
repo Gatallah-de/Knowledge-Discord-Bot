@@ -37,3 +37,9 @@ const sourcesPath = new URL("./sources.yml", import.meta.url);
 export const sourcesConfig = parseSourcesConfig(fs.readFileSync(sourcesPath, "utf8"));
 
 export { env };
+
+/** Sources used when a command or schedule doesn't name any: DEFAULT_SOURCES, else all enabled. */
+export function defaultSources(): string[] {
+  const list = env.DEFAULT_SOURCES.length ? env.DEFAULT_SOURCES : sourcesConfig.enabled;
+  return list.map((s) => s.toLowerCase());
+}

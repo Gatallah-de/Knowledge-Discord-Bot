@@ -3,7 +3,6 @@ import { makeQueue } from "./client.js";
 import { JOBS, type IngestJob } from "./jobs.js";
 import { enqueueIngest } from "./enqueue.js";
 
-const { q, events } = makeQueue(JOBS.INGEST);
 
 /** Publish an ingest; returns the id of the job serving it (possibly an earlier one). */
 export function publishIngest(j: IngestJob, opts?: { minIntervalSeconds?: number }): Promise<string> {
@@ -16,6 +15,8 @@ export function publishIngest(j: IngestJob, opts?: { minIntervalSeconds?: number
  *  2) Otherwise: listen for `completed` up to timeout.
  */
 export async function waitForIngest(jobId: string, timeoutMs = 2500): Promise<boolean> {
+  // Created on first use, so importing this module opens no Redis connection.
+  const { q, events } = makeQueue(JOBS.INGEST);
   // Fast path
   try {
     const job = await q.getJob(jobId);

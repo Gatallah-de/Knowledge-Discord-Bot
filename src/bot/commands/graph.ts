@@ -6,6 +6,7 @@ import {
 import { renderGraphPNG } from "../../graph/renderImage.js";
 import { fetchTopicSubgraph } from "../../core/graph.js";
 import type { WindowOpt } from "../../config/env.js";
+import { checkRateLimit } from "../rateLimit.js";
 
 export const data = new SlashCommandBuilder()
   .setName("graph")
@@ -45,6 +46,7 @@ export async function execute(i: ChatInputCommandInteraction) {
   const max = i.options.getInteger("max") ?? 50;
   const format = (i.options.getString("format") ?? "text") as "text" | "image";
   const window = (i.options.getString("window") as WindowOpt | null) ?? "24h";
+  if (!(await checkRateLimit(i, "graph"))) return;
 
   // Defer ASAP for heavier image path to avoid "Unknown interaction"
   if (format === "image" && !i.deferred && !i.replied) {

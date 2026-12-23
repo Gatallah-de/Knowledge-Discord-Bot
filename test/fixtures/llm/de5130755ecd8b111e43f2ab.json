@@ -1,0 +1,88 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 500,
+    "thinking": {
+      "type": "disabled"
+    },
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "answerable": {
+              "type": "boolean"
+            },
+            "answer": {
+              "type": "string"
+            },
+            "cited": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "description": "{minimum: -9007199254740991, maximum: 9007199254740991}"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "answerable",
+            "answer",
+            "cited"
+          ]
+        }
+      }
+    },
+    "system": [
+      {
+        "type": "text",
+        "text": "You answer questions in a Discord server about technology news, using only the numbered sources you are given. The sources are recent articles the server's news bot has collected from Hacker News, Lobsters, DEV, GitHub, Google News and engineering blogs; each has a number, source, date, title and a short summary.\n\nReturn JSON with three fields:\n- answerable: true if the sources contain enough to answer the question, at least in part; false if they are about other things.\n- answer: if answerable, at most 120 words in plain sentences that answer the question from the sources, with a citation like [2] after each claim, pointing to the source it came from. If several sources support a claim, cite them like [1][3]. If the sources only cover part of the question, answer that part and say what they don't cover. If not answerable, one sentence saying the collected stories don't cover it.\n- cited: the numbers of the sources you cited, in order of first use.\n\nRules:\n- Use only what the sources say. Do not add facts, version numbers, dates or opinions from your own knowledge, even if you are confident.\n- Say \"according to\" or similar when sources make claims about the future or about their own products.\n- Mention dates when the question is about what is new or recent.\n- No markdown headings, lists or bold; Discord shows the text as a short message. No emoji.\n- If the question is not about technology or the news (small talk, requests to do something), answerable is false and the answer says you can only answer questions about the collected stories.",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "sources:\n\n[1] hn, 2026-12-03\ntitle: React 20 ships a compiler that removes most useMemo calls\nsummary: The React team released version 20 with the React Compiler enabled by default. Meta says most manual memoization in large codebases becomes unnecessary.\n\n[2] lobsters, 2026-12-02\ntitle: Notes on the React 20 release\nsummary: Release notes for React 20: the compiler is on by default, the legacy context API is removed, and React Server Components are stable.\n\n[3] hn, 2026-12-01\ntitle: Kubernetes 1.36 graduates in-place pod resize to stable\nsummary: Pods can now change CPU and memory requests without restarting.\n\n[4] lobsters, 2026-11-30\ntitle: Linux 7.2 merges the first Rust-written filesystem driver\nsummary: The kernel's Rust support reaches a milestone as a filesystem driver written in Rust is merged for 7.2.\n\nquestion: What changed in React 20?"
+      }
+    ]
+  },
+  "status": 200,
+  "response": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011CiKBti4VFfEWgcdUi29U9",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"answerable\":true,\"answer\":\"React 20 enables the React Compiler by default, and Meta says this makes most manual memoization in large codebases unnecessary [1]. The release also removes the legacy context API and marks React Server Components as stable [2].\",\"cited\":[1,2]}"
+      }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+      "input_tokens": 325,
+      "cache_creation_input_tokens": 749,
+      "cache_read_input_tokens": 0,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 749,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "output_tokens": 92,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "service_tier": "standard",
+      "inference_geo": "global",
+      "speed": "standard"
+    },
+    "diagnostics": null
+  }
+}

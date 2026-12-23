@@ -30,7 +30,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   replay = replayFetch("test/fixtures/llm");
   configureLlm({ apiKey: "replay-only", fetch: replay });
-  await pool.query("DELETE FROM item_analyses; DELETE FROM llm_calls; DELETE FROM items WHERE id LIKE 'eval-%'");
+  await pool.query("DELETE FROM item_analyses; DELETE FROM llm_calls; DELETE FROM items");
 });
 afterAll(async () => {
   configureLlm({});

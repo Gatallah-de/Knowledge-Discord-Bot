@@ -36,13 +36,9 @@ export type GraphJob = {
   sources?: string[];       // optional source filter
 };
 
-/** Post a digest to a Discord webhook (used by scheduler) */
+/** Post a followed topic's digest to its channel (from the follow-<id> schedulers) */
 export type DigestPostJob = {
-  topic: string;
-  sources?: string[];       // defaults in worker to ['hn'] if omitted
-  window?: WindowOpt;       // defaults in worker to '24h'
-  pageSize?: number;        // defaults in worker to 6
-  webhookUrl?: string;      // fallback to env.DIGEST_WEBHOOK_URL
+  subscriptionId: string;
 };
 
 /** Periodic upkeep; the job name selects the task. */
@@ -68,7 +64,7 @@ export function isGraphJob(data: unknown): data is GraphJob {
 }
 
 export function isDigestPostJob(data: unknown): data is DigestPostJob {
-  return typeof (data as DigestPostJob)?.topic === "string";
+  return typeof (data as DigestPostJob)?.subscriptionId === "string";
 }
 
 /**

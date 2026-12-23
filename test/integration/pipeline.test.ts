@@ -1,7 +1,5 @@
 // End-to-end pipeline through real Postgres + Redis + BullMQ workers.
 // Sources are the real adapters, served recorded responses by a fake fetch.
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import type { Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -12,7 +10,6 @@ import { closeQueueEvents, closeQueues, closeRedis, DEFAULT_JOB_OPTS, getQueue, 
 import { JOBS, jobKey } from "../../src/queue/jobs.js";
 import { enqueueGraph } from "../../src/queue/enqueue.js";
 import { publishIngest } from "../../src/queue/publish.js";
-import { listDigestSchedules, scheduleDigest, unscheduleDigest } from "../../src/queue/schedule.js";
 import { runIngest, startIngestWorker, type IngestResult } from "../../src/workers/ingestWorker.js";
 import { enrichItem, startEnrichWorker } from "../../src/workers/enrichWorker.js";
 import { startGraphWorker } from "../../src/workers/graphWorker.js";
@@ -304,56 +301,6 @@ describe("job deduplication", () => {
     await waitForIdle([JOBS.BUILD_GRAPH]);
     const done = await q.getJobs(["completed"], 0, 500);
     expect(done.filter((job) => ids.has(job.id!)).length).toBe(ids.size);
-  });
-});
-
-describe("digests", () => {
-  let server: Server;
-  let received: unknown[] = [];
-  let webhookUrl = "";
-
-  beforeAll(async () => {
-    server = createServer((req, res) => {
-      let body = "";
-      req.on("data", (c) => (body += c));
-      req.on("end", () => {
-        received.push(JSON.parse(body));
-        res.writeHead(204).end();
-      });
-    });
-    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-    webhookUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`;
-  });
-
-  afterAll(() => new Promise<void>((r) => server.close(() => r())));
-
-  it("posts the top items for a topic to the webhook", async () => {
-    received = [];
-    const events = getQueueEvents(JOBS.DIGEST_POST);
-    await events.waitUntilReady();
-    const job = await getQueue(JOBS.DIGEST_POST).add(JOBS.DIGEST_POST, {
-      topic: "rust",
-      sources: ["hn", "devto"],
-      window: "30d",
-      webhookUrl,
-    });
-    await job.waitUntilFinished(events, 15_000);
-    expect(received).toHaveLength(1);
-    const embed = (received[0] as { embeds: Array<{ title: string; description: string; footer: { text: string } }> }).embeds[0];
-    expect(embed.title).toContain("rust");
-    expect(embed.description).toMatch(/^\*\*1\.\*\* \[/);
-    expect(embed.footer.text).toContain("total: 6");
-  });
-
-  it("schedules digests idempotently with a job scheduler", async () => {
-    const p = { topic: "Rust", sources: ["hn", "devto"], window: "24h" as const, pattern: "0 9 * * 1" };
-    const id = await scheduleDigest(p);
-    await scheduleDigest({ ...p, sources: ["devto", "hn"], pattern: "30 8 * * *" });
-    const schedules = await listDigestSchedules();
-    expect(schedules).toHaveLength(1);
-    expect(schedules[0]).toMatchObject({ key: id, pattern: "30 8 * * *" });
-    expect(await unscheduleDigest(id)).toBe(true);
-    expect(await listDigestSchedules()).toHaveLength(0);
   });
 });
 

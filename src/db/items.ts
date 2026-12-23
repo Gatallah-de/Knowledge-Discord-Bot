@@ -26,6 +26,11 @@ export type Item = {
   score_details: Record<string, unknown>;
   content_hash: string | null;
   enriched_hash: string | null;
+  ai_summary: string | null;
+  technologies: string[] | null;
+  analysis_source: string | null;
+  /** pgvector text form, "[0.1,...]" */
+  embedding: string | null;
   created_at: string;
   updated_at: string;
 };

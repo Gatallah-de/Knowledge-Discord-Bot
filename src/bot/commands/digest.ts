@@ -1,222 +1,105 @@
+// src/bot/commands/digest.ts: /digest, the topic's top stories with summaries.
 import {
   SlashCommandBuilder,
-  type ChatInputCommandInteraction,
-  type AutocompleteInteraction,
+  InteractionContextType,
   MessageFlags,
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
+  type AutocompleteInteraction,
+  type ButtonInteraction,
+  type ChatInputCommandInteraction,
 } from "discord.js";
-
 import { publishIngest, waitForIngest } from "../../queue/publish.js";
-import { findTopItemsPaged } from "../../db/items.js";
-import { digestEmbed } from "../ui/embeds.js";
 import { sourcesConfig } from "../../config/index.js";
 import { env, type WindowOpt } from "../../config/env.js";
-import { engagementLabel, sourceLabel } from "../../core/engagement.js";
+import { buildDigest, parseDigestCustomId, type DigestState } from "../digestView.js";
+import { checkRateLimit } from "../rateLimit.js";
+import { log } from "../../util/logger.js";
 
-const PAGE_SIZE = 6;
+const ALLOWED_SOURCES = (sourcesConfig.enabled ?? []).map((s) => s.toLowerCase());
+const DEFAULT_SOURCES = (env.DEFAULT_SOURCES.length ? env.DEFAULT_SOURCES : ALLOWED_SOURCES).map((s) => s.toLowerCase());
 
-// Pull allowed/defaults from central config
-const ALLOWED_SOURCES = (sourcesConfig.enabled ?? []).map(s => s.toLowerCase());
-const DEFAULT_SOURCES = (env.DEFAULT_SOURCES.length ? env.DEFAULT_SOURCES : ALLOWED_SOURCES).map(s => s.toLowerCase());
-const DEFAULT_WINDOW: WindowOpt = env.DEFAULT_WINDOW;
-
-/* ------------------ Helpers for tags & formatting ------------------ */
-function tierTag(score: number | null | undefined) {
-  const s = typeof score === "number" ? score : 0;
-  if (s >= 0.7) return "[Hot]";
-  if (s >= 0.5) return "[Trending]";
-  if (s >= 0.3) return "[New]";
-  return "";
-}
-function ageTag(iso?: string | null) {
-  if (!iso) return "unknown";
-  const ms = Date.now() - new Date(iso).getTime();
-  const h = Math.max(0, Math.floor(ms / 3.6e6));
-  if (h < 1) return "just now";
-  if (h < 24) return `${h}h ago`;
-  const d = Math.floor(h / 24);
-  return `${d}d ago`;
-}
-function truncate(text: string | null | undefined, max = 120) {
-  const t = (text ?? "").trim();
-  return t.length > max ? t.slice(0, max - 1) + "…" : t;
-}
-
-/* ------------------- Shared renderer with paging ------------------- */
-export async function renderDigestEmbed(
-  topic: string,
-  sources: string[],
-  window: WindowOpt,
-  limit = PAGE_SIZE,
-  offset = 0,
-) {
-  const { items, total } = await findTopItemsPaged(topic, limit, offset, sources, window);
-
-  const embed = digestEmbed(topic)
-    .setColor(0x2b2d31)
-    .setFooter({
-      text: [
-        `sources: ${sources.join(", ") || DEFAULT_SOURCES.join(", ")}`,
-        `window: ${window}`,
-        `page: ${Math.floor(offset / limit) + 1}/${Math.max(1, Math.ceil(total / limit))}`,
-      ].join(" • "),
-    });
-
-  const desc =
-    items.length > 0
-      ? items
-          .map((x: any, idx: number) => {
-            const title = truncate(x.title ?? x.url);
-            const meta = [
-              tierTag(x.score),
-              ageTag(x.published_at),
-              engagementLabel(x.source, x.engagement),
-              sourceLabel(x.source),
-            ].filter(Boolean).join(" · ");
-            return [`**${offset + idx + 1}.** [${title}](${x.url})`, `   · ${meta}`].join("\n");
-          })
-          .join("\n")
-      : [
-          "_No items found._ I queued a fresh ingest job.",
-          "Try **Refresh** in a moment or broaden the query:",
-          "• Increase window: `/digest topic:<t> window:7d`",
-          `• Add sources: \`${DEFAULT_SOURCES.join(", ")}\``,
-        ].join("\n");
-
-  embed.setDescription(desc);
-  return embed;
-}
-
-/* ---------------------- Button row builder ------------------------- */
-function navRow(topic: string, sources: string[], window: WindowOpt, offset: number, total: number) {
-  const enc = encodeURIComponent;
-
-  if (total <= PAGE_SIZE) {
-    return new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`digest:refresh:${enc(topic)}:${enc(sources.join(","))}:${window}`)
-        .setStyle(ButtonStyle.Secondary)
-        .setLabel("Refresh"),
-    );
-  }
-
-  const prevOffset = Math.max(0, offset - PAGE_SIZE);
-  const nextOffset = offset + PAGE_SIZE;
-
-  const hasPrev = offset > 0;
-  const hasNext = nextOffset < total;
-
-  const prevIdOffset = hasPrev ? prevOffset : Math.max(0, offset - PAGE_SIZE);
-  const nextIdOffset = hasNext ? nextOffset : offset + PAGE_SIZE;
-
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId(`digest:page:${enc(topic)}:${enc(sources.join(","))}:${window}:${prevIdOffset}`)
-      .setStyle(ButtonStyle.Secondary)
-      .setLabel("◀ Prev")
-      .setDisabled(!hasPrev),
-    new ButtonBuilder()
-      .setCustomId(`digest:refresh:${enc(topic)}:${enc(sources.join(","))}:${window}`)
-      .setStyle(ButtonStyle.Secondary)
-      .setLabel("Refresh"),
-    new ButtonBuilder()
-      .setCustomId(`digest:page:${enc(topic)}:${enc(sources.join(","))}:${window}:${nextIdOffset}`)
-      .setStyle(ButtonStyle.Secondary)
-      .setLabel("Next ▶")
-      .setDisabled(!hasNext),
-  );
-}
-
-/* ------------------- Command registration ------------------- */
 export const data = new SlashCommandBuilder()
   .setName("digest")
-  .setDescription("Fetch a cross-source digest for a topic")
-  .addStringOption(o =>
-    o.setName("topic").setDescription("e.g., react, kubernetes").setRequired(true),
+  .setDescription("Top stories for a topic, grouped across sources and summarized")
+  .setContexts(InteractionContextType.Guild)
+  .addStringOption((o) => o.setName("topic").setDescription("e.g. react, kubernetes").setRequired(true).setMaxLength(40))
+  .addStringOption((o) =>
+    o
+      .setName("window")
+      .setDescription("Time window (default from config)")
+      .addChoices({ name: "24h", value: "24h" }, { name: "7d", value: "7d" }, { name: "30d", value: "30d" }),
   )
-  .addStringOption(o =>
-    o.setName("window")
-      .setDescription("Time window")
-      .addChoices(
-        { name: "24h", value: "24h" },
-        { name: "7d", value: "7d" },
-        { name: "30d", value: "30d" },
-      ),
-  )
-  .addStringOption(o =>
-    o.setName("sources")
+  .addStringOption((o) =>
+    o
+      .setName("sources")
       .setDescription(`Comma list: ${ALLOWED_SOURCES.join(", ")}`)
+      .setMaxLength(60)
       .setAutocomplete(true),
   );
 
-/* -------------------- Slash execute handler ------------------- */
+/** The user's comma list, restricted to enabled sources; empty or invalid → the defaults. */
+export function parseSources(raw: string | null): string[] {
+  const list = (raw ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s && (ALLOWED_SOURCES.length === 0 || ALLOWED_SOURCES.includes(s)));
+  const unique = [...new Set(list)];
+  return unique.length ? unique : DEFAULT_SOURCES;
+}
+
 export async function execute(i: ChatInputCommandInteraction) {
   const topic = i.options.getString("topic", true).trim();
   if (!topic) {
-    await i.reply({
-      content: "Please provide a non-empty topic (e.g., `react`, `kubernetes`).",
-      flags: MessageFlags.Ephemeral,
-    });
+    await i.reply({ content: "Give a topic, for example `react` or `kubernetes`.", flags: MessageFlags.Ephemeral });
     return;
   }
-
-  const window = (i.options.getString("window") as WindowOpt) ?? DEFAULT_WINDOW;
-
-  const rawSources =
-    i.options.getString("sources") ??
-    (DEFAULT_SOURCES.length > 0 ? DEFAULT_SOURCES.join(",") : "gnews");
-
-  const sources = Array.from(
-    new Set(
-      rawSources
-        .split(",")
-        .map(s => s.trim().toLowerCase())
-        .filter(s => s && (ALLOWED_SOURCES.length === 0 || ALLOWED_SOURCES.includes(s))),
-    ),
-  );
-
-  // Fallback if config misconfigured
-  if (sources.length === 0) {
-    sources.push(ALLOWED_SOURCES[0] ?? "hn");
-  }
+  if (!(await checkRateLimit(i, "digest"))) return;
+  const window = (i.options.getString("window") as WindowOpt | null) ?? env.DEFAULT_WINDOW;
+  const sources = parseSources(i.options.getString("sources"));
+  // Only an explicit choice filters the digest; by default every source is shown.
+  const st: DigestState = { topic, sources: i.options.getString("sources") ? sources : [], window, page: 0 };
 
   await i.deferReply();
-
   try {
     const jobId = await publishIngest({ topic, sources, window });
     await waitForIngest(jobId, 2500);
-
-    const offset = 0;
-    const { total } = await findTopItemsPaged(topic, PAGE_SIZE, offset, sources, window);
-    const embed = await renderDigestEmbed(topic, sources, window, PAGE_SIZE, offset);
-    const row = navRow(topic, sources, window, offset, total);
-    await i.editReply({ embeds: [embed], components: [row] });
-  } catch (err: any) {
-    const msg = err?.message ?? String(err);
-    await i.editReply({ content: `⚠️ Failed to prepare digest.\n\`\`\`${msg}\`\`\`` }).catch(() => {});
+    const d = await buildDigest(st);
+    await i.editReply({ embeds: [d.embed], components: d.components });
+  } catch (err) {
+    log.error({ err, topic }, "digest:error");
+    await i.editReply({ content: "⚠️ Couldn't build the digest. Try again in a minute." }).catch(() => {});
   }
 }
 
-/* ---------------- Autocomplete handler ---------------- */
+/** Prev / Next / Refresh. */
+export async function handleButton(i: ButtonInteraction): Promise<void> {
+  const st = parseDigestCustomId(i.customId);
+  if (!st) return;
+  await i.deferUpdate();
+  try {
+    if (st.kind === "refresh") {
+      const sources = st.sources.length ? st.sources : DEFAULT_SOURCES;
+      await waitForIngest(await publishIngest({ topic: st.topic, sources, window: st.window }), 2500);
+    }
+    const d = await buildDigest(st);
+    await i.editReply({ embeds: [d.embed], components: d.components });
+  } catch (err) {
+    log.error({ err, topic: st.topic }, "digest:button_error");
+    await i.followUp({ content: "⚠️ Couldn't update the digest.", flags: MessageFlags.Ephemeral }).catch(() => {});
+  }
+}
+
 export async function autocomplete(i: AutocompleteInteraction) {
   const focused = i.options.getFocused(true);
   if (focused.name !== "sources") {
     await i.respond([]);
     return;
   }
-  const raw = String(focused.value ?? "");
-  const parts = raw.split(",").map(s => s.trim()).filter(Boolean);
-  const already = new Set(parts.slice(0, -1).map(s => s.toLowerCase()));
+  const parts = String(focused.value ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const already = new Set(parts.slice(0, -1).map((s) => s.toLowerCase()));
   const needle = (parts.at(-1) ?? "").toLowerCase();
-
-  const pool = (ALLOWED_SOURCES.length ? ALLOWED_SOURCES : DEFAULT_SOURCES)
-    .filter(s => !already.has(s) && s.startsWith(needle))
-    .slice(0, 25);
-
   const prefix = parts.slice(0, -1).join(", ");
-  const makeValue = (s: string) => (prefix ? `${prefix}, ${s}` : s);
-
-  await i.respond(pool.map(s => ({ name: s, value: makeValue(s) })));
+  const options = (ALLOWED_SOURCES.length ? ALLOWED_SOURCES : DEFAULT_SOURCES)
+    .filter((s) => !already.has(s) && s.startsWith(needle))
+    .slice(0, 25);
+  await i.respond(options.map((s) => ({ name: s, value: prefix ? `${prefix}, ${s}` : s })));
 }
