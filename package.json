@@ -16,7 +16,7 @@
     "test:watch": "vitest --project unit"
   },
   "dependencies": {
-    "bullmq": "^5.81.6",
+    "bullmq": "^6.9.1",
     "canvas": "^3.2.0",
     "discord.js": "^14.28.1",
     "dotenv": "^16.6.1",
