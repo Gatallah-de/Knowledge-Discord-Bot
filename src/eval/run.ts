@@ -33,11 +33,13 @@ export async function runEval(opts: { embeddings: boolean }) {
   const rel = (pred: (s: (typeof set)[number]) => boolean) => scoreRelevance(set.map((s) => ({ gold: s.item.relevant, predicted: pred(s) })));
   const relevance = {
     keyword: rel((s) => keywordRelevant(s.item)),
-    llm: rel((s) => llmRelevant(s.item, analyses.get(s.id)!.technologies)),
+    llm: rel((s) => llmRelevant(s.item, analyses.get(s.id)!.technologies, analyses.get(s.id)!.entities)),
     ...(opts.embeddings ? { embedding: rel((s) => embeddingRelevant(s.item, similarity.get(s.id)!)) } : {}),
   };
   const mistakes = {
-    llmRelevance: set.filter((s) => llmRelevant(s.item, analyses.get(s.id)!.technologies) !== s.item.relevant).map((s) => s.id),
+    llmRelevance: set
+      .filter((s) => llmRelevant(s.item, analyses.get(s.id)!.technologies, analyses.get(s.id)!.entities) !== s.item.relevant)
+      .map((s) => s.id),
     embeddingRelevance: opts.embeddings
       ? set.filter((s) => embeddingRelevant(s.item, similarity.get(s.id)!) !== s.item.relevant).map((s) => `${s.id} (${similarity.get(s.id)!.toFixed(2)})`)
       : [],

@@ -9,11 +9,14 @@ import { defaultSources } from "../config/index.js";
 import { getQueue, makeWorker } from "../queue/client.js";
 import { JOBS, type MaintenanceJob } from "../queue/jobs.js";
 import { log } from "../util/logger.js";
+import { RELEVANCE_RULE_VERSION, scoreItemTopics } from "../embed/relevance.js";
 
 /** Covers the longest digest window (30d). */
 const RESCORE_HOURS = 30 * 24;
 export const RESCORE_SCHEDULER_ID = "maintenance:rescore";
 const BACKFILL_BATCH = 200;
+/** Re-judging needs no Claude call (it reads stored analyses), so a run can do many. */
+const REJUDGE_BATCH = 2000;
 
 /**
  * Rescore recent stories, then queue graph rebuilds for topics seen within the graph
@@ -22,9 +25,19 @@ const BACKFILL_BATCH = 200;
  */
 export async function runMaintenance(
   job: MaintenanceJob,
-): Promise<{ task: string; rescored: number; graphs: number; ingests: number; backfilled: number }> {
+): Promise<{ task: string; rescored: number; rejudged: number; graphs: number; ingests: number; backfilled: number }> {
   const started = Date.now();
   const rescored = await rescoreRecent(job.hours ?? RESCORE_HOURS);
+  // Enriched items judged by an older relevance rule: judge them again from their stored
+  // analysis, before the graph rebuilds below read the result.
+  const stale = await pool.query<{ item_id: string }>(
+    `SELECT DISTINCT t.item_id FROM item_topics t JOIN items i ON i.id = t.item_id
+     WHERE t.judged_with IS DISTINCT FROM $1 AND i.analysis_source IS NOT NULL
+     LIMIT ${REJUDGE_BATCH}`,
+    [RELEVANCE_RULE_VERSION],
+  );
+  for (const r of stale.rows) await scoreItemTopics(r.item_id);
+  const rejudged = stale.rows.length;
   const { rows } = await pool.query<{ topic: string }>(
     "SELECT DISTINCT topic FROM item_topics WHERE last_seen_at >= now() - ($1 || ' days')::interval",
     [String(GRAPH_WINDOW_DAYS)],
@@ -40,8 +53,11 @@ export async function runMaintenance(
   const followed = await followedTopics();
   for (const topic of followed) await enqueueIngest({ topic, sources: defaultSources(), window: "24h" });
   const backfilled = missing.rows.length;
-  log.info({ task: job.task, rescored, graphs: rows.length, ingests: followed.length, backfilled, ms: Date.now() - started }, "maintenance:done");
-  return { task: job.task, rescored, graphs: rows.length, ingests: followed.length, backfilled };
+  log.info(
+    { task: job.task, rescored, rejudged, graphs: rows.length, ingests: followed.length, backfilled, ms: Date.now() - started },
+    "maintenance:done",
+  );
+  return { task: job.task, rescored, rejudged, graphs: rows.length, ingests: followed.length, backfilled };
 }
 
 /** Create, update or remove the recurring jobs to match the config (idempotent). */

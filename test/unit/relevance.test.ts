@@ -27,6 +27,16 @@ describe("judgeRelevance", () => {
     expect(judgeRelevance("react", { technologies: [], similarity: null, fromTagFeed: false })).toBe(false);
   });
 
+  it("matches topics that aren't software against Claude's other entities", () => {
+    const germany = [{ text: "Germany", type: "PLACE" }, { text: "Thales", type: "ORG" }];
+    expect(judgeRelevance("germany", { technologies: [], entities: germany, similarity: null })).toBe(true);
+    expect(judgeRelevance("Thales", { technologies: [], entities: germany, similarity: null })).toBe(true);
+    // "New Germany, Minnesota" is not Germany
+    expect(judgeRelevance("germany", { technologies: [], entities: [{ text: "New Germany", type: "PLACE" }], similarity: null })).toBe(false);
+    // a technology mentioned in passing is left to `technologies`
+    expect(judgeRelevance("react", { technologies: ["vue"], entities: [{ text: "React", type: "TECH" }], similarity: null })).toBe(false);
+  });
+
   it("falls back to embedding similarity, then to unknown", () => {
     expect(judgeRelevance("rust", { technologies: null, similarity: SIMILARITY_THRESHOLD + 0.01 })).toBe(true);
     expect(judgeRelevance("rust", { technologies: null, similarity: SIMILARITY_THRESHOLD - 0.01 })).toBe(false);

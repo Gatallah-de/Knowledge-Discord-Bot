@@ -110,6 +110,30 @@ describe("topic relevance", () => {
     expect(items.map((i) => i.id)).toEqual(["eval-r1"]);
   });
 
+  it("judges topics that aren't software from Claude's entities", async () => {
+    const { attachTopic } = await import("../../src/db/items.js");
+    for (const id of ["g2", "g7"]) {
+      await insert(id); // a cloud region in Germany; a town called New Germany
+      await attachTopic(`eval-${id}`, "germany");
+      await enrichItem(`eval-${id}`);
+    }
+    const { rows } = await pool.query("SELECT item_id, relevant FROM item_topics WHERE topic = 'germany' ORDER BY item_id");
+    expect(rows.map((r) => [r.item_id, r.relevant])).toEqual([["eval-g2", true], ["eval-g7", false]]);
+  });
+
+  it("re-judges items judged by an older rule, once", async () => {
+    const { attachTopic } = await import("../../src/db/items.js");
+    await insert("g2");
+    await attachTopic("eval-g2", "germany");
+    await enrichItem("eval-g2");
+    // as the previous rule left it: technologies only, so news about a country was off-topic
+    await pool.query("UPDATE item_topics SET relevant = false, judged_with = NULL WHERE item_id = 'eval-g2'");
+    expect(await runMaintenance({ task: "rescore" })).toMatchObject({ rejudged: 1 });
+    const { rows } = await pool.query("SELECT relevant FROM item_topics WHERE item_id = 'eval-g2'");
+    expect(rows[0].relevant).toBe(true);
+    expect(await runMaintenance({ task: "rescore" })).toMatchObject({ rejudged: 0 });
+  });
+
   it("stores an embedding for every enriched item", async () => {
     await insert("u3");
     await enrichItem("eval-u3");
