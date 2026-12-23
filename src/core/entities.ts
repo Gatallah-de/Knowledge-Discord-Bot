@@ -31,10 +31,13 @@ function isStop(t: string): boolean {
   return STOPWORDS.has(k);
 }
 
+// An upper-case letter after a lower-case one: WebAssembly, GitHub, PostgreSQL, iPhone, macOS.
+const CAMEL = /^[A-Za-z][a-z0-9]*[A-Z][A-Za-z0-9]*$/;
+
 function isGoodStandalone(t: string): boolean {
   if (isStop(t)) return false;
-  // Keep ProperCase single tokens (e.g., React, Rust, Electron) and all-caps acronyms
-  return /^[A-Z][a-z0-9]+$/.test(t) || /^[A-Z0-9]{2,}$/.test(t);
+  // Keep ProperCase (React, Rust), CamelCase (WebAssembly, PostgreSQL, iPhone) and acronyms
+  return /^[A-Z][a-z0-9]+$/.test(t) || /^[A-Z0-9]{2,}$/.test(t) || CAMEL.test(t);
 }
 
 function tokenise(text: string): string[] {
@@ -77,7 +80,7 @@ export function extractEntities(text: string): Entity[] {
     seen.add(key);
     // naive typing: TECH-ish if contains non-stopword + lowercase mid-word or has +
     const type =
-      /(^[A-Z][a-z0-9]+$|^[A-Z0-9]{2,}$)/.test(t) ? "TERM" :
+      /(^[A-Z][a-z0-9]+$|^[A-Z0-9]{2,}$)/.test(t) || CAMEL.test(t) ? "TERM" :
       /[+.-]/.test(t) ? "TERM" :
       t.includes(" ") ? "TERM" : "TERM";
     out.push({ text: t, type });
