@@ -122,3 +122,12 @@ describe("0004_item_entities", () => {
     expect(labels.rows).toEqual([{ label: "Rust", type: "TERM" }, { label: "WebAssembly", type: "TERM" }]);
   });
 });
+
+describe("0005_pgvector", () => {
+  it("enables the vector extension", async () => {
+    const { pool } = await freshDb();
+    await runMigrations(pool);
+    const { rows } = await pool.query("SELECT '[1,2,3]'::vector <=> '[1,2,4]'::vector AS d");
+    expect(rows[0].d).toBeGreaterThan(0);
+  });
+});
