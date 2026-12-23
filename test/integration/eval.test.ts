@@ -13,10 +13,7 @@ let result: Awaited<ReturnType<typeof runEval>>;
 beforeAll(async () => {
   await runMigrations(pool);
   await pool.query("DELETE FROM item_analyses");
-  configureLlm({
-    apiKey: "replay-only",
-    fetch: replayFetch("test/fixtures/llm"),
-  });
+  configureLlm({ apiKey: "replay-only", fetch: replayFetch("test/fixtures/llm") });
   result = await runEval({ embeddings: false });
 });
 afterAll(async () => {
@@ -45,16 +42,12 @@ describe("evaluation set", () => {
 
   it("Claude extracts entities far better than the heuristic", () => {
     expect(result.entities.llm.f1).toBeGreaterThanOrEqual(0.8);
-    expect(result.entities.llm.f1).toBeGreaterThan(
-      result.entities.heuristic.f1 + 0.4,
-    );
+    expect(result.entities.llm.f1).toBeGreaterThan(result.entities.heuristic.f1 + 0.4);
   });
 
   it("Claude's analysis judges relevance better than keyword matching", () => {
     expect(result.relevance.llm.accuracy).toBeGreaterThanOrEqual(0.9);
     expect(result.relevance.llm.precision).toBe(1);
-    expect(result.relevance.llm.accuracy).toBeGreaterThan(
-      result.relevance.keyword.accuracy + 0.2,
-    );
+    expect(result.relevance.llm.accuracy).toBeGreaterThan(result.relevance.keyword.accuracy + 0.2);
   });
 });
