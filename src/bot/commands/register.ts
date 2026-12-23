@@ -2,7 +2,7 @@
 import { SlashCommandBuilder } from "discord.js";
 import { REST } from "@discordjs/rest";
 import { Routes } from "discord-api-types/v10";
-import { env } from "../../config/env.js";
+import { discordEnv } from "../../config/env.js";
 
 import * as digest from "./digest.js";
 import * as schedule from "./schedule.js";
@@ -31,6 +31,7 @@ type SlashJSON = ReturnType<SlashCommandBuilder["toJSON"]>;
  * - Falls back to global (slower propagation).
  */
 export async function registerCommands(): Promise<void> {
+  const env = discordEnv();
   const rest = new REST({ version: "10" }).setToken(env.DISCORD_TOKEN);
 
   const entries = Object.entries(modules);
