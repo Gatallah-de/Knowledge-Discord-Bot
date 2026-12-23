@@ -34,6 +34,13 @@ services:
     build: .
     image: knowledge-bot:local
     restart: unless-stopped
+    # Healthy while Discord is connected and every worker runs (src/bot/heartbeat.ts).
+    healthcheck:
+      test: ["CMD", "node", "dist/bot/healthcheck.js"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
     env_file:
       - path: .env
         required: false
