@@ -57,11 +57,22 @@ describe("formatStory", () => {
 });
 
 describe("digest button ids", () => {
-  it("round-trip and stay within Discord's 100 characters", () => {
-    const st = { topic: "machine learning", sources: ["hn", "devto", "lobsters"], window: "7d" as const, page: 3 };
-    const id = digestCustomId("page", st);
+  it("carry the snapshot and the page, and stay within Discord's 100 characters", () => {
+    const id = digestCustomId("page", "AbC-123_xyz0", 3);
     expect(id.length).toBeLessThanOrEqual(100);
-    expect(parseDigestCustomId(id)).toEqual({ kind: "page", ...st });
+    expect(parseDigestCustomId(id)).toEqual({ kind: "page", snapshot: "AbC-123_xyz0", page: 3 });
+    expect(parseDigestCustomId(digestCustomId("page", "AbC-123_xyz0", 0, ":p"))).toEqual({ kind: "page", snapshot: "AbC-123_xyz0", page: 0 });
     expect(parseDigestCustomId("graph:x")).toBeNull();
+  });
+
+  it("still read the buttons of messages posted before snapshots", () => {
+    expect(parseDigestCustomId("digest:page:machine%20learning:hn%2Cdevto:7d:3")).toEqual({
+      kind: "page",
+      legacy: { topic: "machine learning", sources: ["hn", "devto"], window: "7d", page: 3 },
+    });
+    expect(parseDigestCustomId("digest:page:react::24h:0:p")).toEqual({
+      kind: "page",
+      legacy: { topic: "react", sources: [], window: "24h", page: 0 },
+    });
   });
 });

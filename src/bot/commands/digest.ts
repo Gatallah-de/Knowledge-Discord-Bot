@@ -10,7 +10,8 @@ import {
 import { publishIngest, waitForIngest } from "../../queue/publish.js";
 import { sourcesConfig } from "../../config/index.js";
 import { env, type WindowOpt } from "../../config/env.js";
-import { buildDigest, parseDigestCustomId, type DigestState } from "../digestView.js";
+import { buildDigest, buildDigestPage, parseDigestCustomId, type DigestMessage, type DigestState } from "../digestView.js";
+import { getSnapshot } from "../../core/digestSnapshot.js";
 import { checkRateLimit } from "../rateLimit.js";
 import { log } from "../../util/logger.js";
 
@@ -70,20 +71,33 @@ export async function execute(i: ChatInputCommandInteraction) {
   }
 }
 
-/** Prev / Next / Refresh. */
+/** Prev / Next page within the digest's snapshot; Refresh takes a new one. */
 export async function handleButton(i: ButtonInteraction): Promise<void> {
-  const st = parseDigestCustomId(i.customId);
-  if (!st) return;
+  const btn = parseDigestCustomId(i.customId);
+  if (!btn) return;
   await i.deferUpdate();
   try {
-    if (st.kind === "refresh") {
-      const sources = st.sources.length ? st.sources : DEFAULT_SOURCES;
-      await waitForIngest(await publishIngest({ topic: st.topic, sources, window: st.window }), 2500);
+    let d: DigestMessage | null;
+    if ("legacy" in btn) {
+      d = await buildDigest(btn.legacy); // a message from before snapshots: take one now
+    } else if (btn.kind === "refresh") {
+      const snap = await getSnapshot(btn.snapshot);
+      if (!snap) d = null;
+      else {
+        const sources = snap.sources.length ? snap.sources : DEFAULT_SOURCES;
+        await waitForIngest(await publishIngest({ topic: snap.topic, sources, window: snap.window }), 2500);
+        d = await buildDigest({ topic: snap.topic, sources: snap.sources, window: snap.window, page: btn.page }, { title: snap.title ?? undefined });
+      }
+    } else {
+      d = await buildDigestPage(btn.snapshot, btn.page);
     }
-    const d = await buildDigest(st);
+    if (!d) {
+      await i.followUp({ content: "This digest has expired. Run `/digest` again for a fresh one.", flags: MessageFlags.Ephemeral });
+      return;
+    }
     await i.editReply({ embeds: [d.embed], components: d.components });
   } catch (err) {
-    log.error({ err, topic: st.topic }, "digest:button_error");
+    log.error({ err, customId: i.customId }, "digest:button_error");
     await i.followUp({ content: "⚠️ Couldn't update the digest.", flags: MessageFlags.Ephemeral }).catch(() => {});
   }
 }

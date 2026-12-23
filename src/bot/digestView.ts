@@ -1,10 +1,12 @@
 // src/bot/digestView.ts: a topic's digest as Discord messages, one story per entry.
 //
-// Shared by /digest, its Prev/Next/Refresh buttons and the posts to followed channels.
+// Shared by /digest, its Prev/Next/Refresh buttons and the posts to followed channels. A
+// digest's result set is saved as a snapshot when it is first shown; Prev/Next page within it.
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
 import type { WindowOpt } from "../config/env.js";
 import { engagementLabel, sourceLabel } from "../core/engagement.js";
-import { loadStories, storySources, type Story, type StoryItem } from "../core/stories.js";
+import { loadStories, loadStoriesByIds, storySources, type Story, type StoryItem } from "../core/stories.js";
+import { getSnapshot, saveSnapshot, type Snapshot } from "../core/digestSnapshot.js";
 import { contentHash } from "../db/items.js";
 import { summarizeStory } from "../llm/storySummary.js";
 import { log } from "../util/logger.js";
@@ -76,76 +78,109 @@ async function storySummary(topic: string, s: Story): Promise<string | null> {
 
 export type DigestState = { topic: string; sources: string[]; window: WindowOpt; page: number };
 
-export function digestCustomId(kind: "page" | "refresh", st: DigestState): string {
-  const enc = encodeURIComponent;
-  return ["digest", kind, enc(st.topic), enc(st.sources.join(",")), st.window, String(st.page)].join(":");
+/**
+ * A button's custom id: the snapshot it pages through and the page it shows. A disabled
+ * button gets a suffix, so Prev and Next never share an id (Discord requires unique ids).
+ */
+export function digestCustomId(kind: "page" | "refresh", snapshot: string, page: number, suffix = ""): string {
+  return ["digest", kind, snapshot, String(page)].join(":") + suffix;
 }
 
-export function parseDigestCustomId(id: string): ({ kind: string } & DigestState) | null {
-  const [ns, kind, t, src, window, page] = id.split(":");
-  if (ns !== "digest" || !t || !window) return null;
-  return {
-    kind,
-    topic: decodeURIComponent(t),
-    sources: decodeURIComponent(src ?? "").split(",").filter(Boolean),
-    window: window as WindowOpt,
-    page: Math.max(0, parseInt(page ?? "0", 10) || 0),
-  };
+export type DigestButton =
+  | { kind: string; snapshot: string; page: number }
+  /** A button on a message posted before snapshots: topic, sources and window in the id. */
+  | { kind: string; legacy: DigestState };
+
+export function parseDigestCustomId(id: string): DigestButton | null {
+  const parts = id.split(":");
+  if (parts[0] !== "digest" || !parts[1] || !parts[2]) return null;
+  const page = (p: string | undefined) => Math.max(0, parseInt(p ?? "0", 10) || 0);
+  if (parts.length >= 6 && /^(24h|7d|30d)$/.test(parts[4])) {
+    const [, kind, t, src, window, p] = parts;
+    return {
+      kind,
+      legacy: {
+        topic: decodeURIComponent(t),
+        sources: decodeURIComponent(src ?? "").split(",").filter(Boolean),
+        window: window as WindowOpt,
+        page: page(p),
+      },
+    };
+  }
+  return { kind: parts[1], snapshot: parts[2], page: page(parts[3]) };
 }
 
 export type DigestMessage = {
   embed: EmbedBuilder;
   components: ActionRowBuilder<ButtonBuilder>[];
   stories: number;
+  snapshot: string;
 };
 
+/**
+ * A fresh digest: runs the query and saves what it found as a snapshot, which the message's
+ * buttons then page through.
+ */
 export async function buildDigest(st: DigestState, opts: { buttons?: boolean; title?: string } = {}): Promise<DigestMessage> {
   const stories = await loadStories(st.topic, st.sources.length ? st.sources : undefined, st.window);
+  const snap = await saveSnapshot({ topic: st.topic, sources: st.sources, window: st.window, title: opts.title ?? null }, stories);
+  return renderDigest(snap, stories, st.page, opts);
+}
+
+/** A page of a digest already shown, from its snapshot; null if the snapshot is gone. */
+export async function buildDigestPage(snapshotId: string, page: number): Promise<DigestMessage | null> {
+  const snap = await getSnapshot(snapshotId);
+  if (!snap) return null;
+  const stories = await loadStoriesByIds(snap.stories.map((s) => s.ids));
+  return renderDigest(snap, stories, page, {});
+}
+
+async function renderDigest(snap: Snapshot, stories: Story[], requestedPage: number, opts: { buttons?: boolean; title?: string }): Promise<DigestMessage> {
   const pages = Math.max(1, Math.ceil(stories.length / STORIES_PER_PAGE));
-  const page = Math.min(st.page, pages - 1);
+  const page = Math.min(requestedPage, pages - 1);
   const shown = stories.slice(page * STORIES_PER_PAGE, (page + 1) * STORIES_PER_PAGE);
-  const summaries = await Promise.all(shown.map((s) => storySummary(st.topic, s)));
+  const summaries = await Promise.all(shown.map((s) => storySummary(snap.topic, s)));
 
   const description = shown.length
     ? shown.map((s, i) => formatStory(s, page * STORIES_PER_PAGE + i + 1, summaries[i])).join("\n\n")
     : [
         "_No stories yet._ A fresh ingest is queued: try **Refresh** in a minute,",
-        "or a longer window: `/digest topic:" + st.topic + " window:7d`.",
+        "or a longer window: `/digest topic:" + snap.topic + " window:7d`.",
       ].join("\n");
 
   const articles = stories.reduce((n, s) => n + s.members.length, 0);
   const embed = new EmbedBuilder()
-    .setTitle(opts.title ?? `Digest: ${st.topic}`)
+    .setTitle(opts.title ?? snap.title ?? `Digest: ${snap.topic}`)
     .setColor(0x5865f2)
     .setDescription(description.slice(0, 4096))
     .setFooter({
       text: [
         `${stories.length} stories from ${articles} articles`,
-        `window ${st.window}`,
-        st.sources.length ? `sources ${st.sources.join(", ")}` : "all sources",
+        `window ${snap.window}`,
+        snap.sources.length ? `sources ${snap.sources.join(", ")}` : "all sources",
         `page ${page + 1}/${pages}`,
       ].join(" • "),
     })
-    .setTimestamp(new Date());
+    // When the result set was taken: paging shows the same set; Refresh takes a new one.
+    .setTimestamp(snap.createdAt);
 
   const components: ActionRowBuilder<ButtonBuilder>[] = [];
   if (opts.buttons !== false) {
-    const at = { ...st, page };
     components.push(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
-          .setCustomId(digestCustomId("page", { ...at, page: Math.max(0, page - 1) }) + (page > 0 ? "" : ":p"))
+          .setCustomId(digestCustomId("page", snap.id, Math.max(0, page - 1), page > 0 ? "" : ":p"))
           .setStyle(ButtonStyle.Secondary)
           .setLabel("◀ Prev")
           .setDisabled(page === 0),
-        new ButtonBuilder().setCustomId(digestCustomId("refresh", at)).setStyle(ButtonStyle.Secondary).setLabel("Refresh"),
+        new ButtonBuilder().setCustomId(digestCustomId("refresh", snap.id, page)).setStyle(ButtonStyle.Secondary).setLabel("Refresh"),
         new ButtonBuilder()
-          .setCustomId(digestCustomId("page", { ...at, page: Math.min(pages - 1, page + 1) }) + (page < pages - 1 ? "" : ":n"))
+          .setCustomId(digestCustomId("page", snap.id, Math.min(pages - 1, page + 1), page < pages - 1 ? "" : ":n"))
           .setStyle(ButtonStyle.Secondary)
           .setLabel("Next ▶")
           .setDisabled(page >= pages - 1),
       ),
     );
   }
-  return { embed, components, stories: stories.length };
+  return { embed, components, stories: stories.length, snapshot: snap.id };
 }

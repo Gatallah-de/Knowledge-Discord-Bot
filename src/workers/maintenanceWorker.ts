@@ -10,6 +10,7 @@ import { getQueue, makeWorker } from "../queue/client.js";
 import { JOBS, type MaintenanceJob } from "../queue/jobs.js";
 import { log } from "../util/logger.js";
 import { RELEVANCE_RULE_VERSION, scoreItemTopics } from "../embed/relevance.js";
+import { deleteOldSnapshots } from "../core/digestSnapshot.js";
 
 /** Covers the longest digest window (30d). */
 const RESCORE_HOURS = 30 * 24;
@@ -53,8 +54,9 @@ export async function runMaintenance(
   const followed = await followedTopics();
   for (const topic of followed) await enqueueIngest({ topic, sources: defaultSources(), window: "24h" });
   const backfilled = missing.rows.length;
+  const snapshotsDeleted = await deleteOldSnapshots();
   log.info(
-    { task: job.task, rescored, rejudged, graphs: rows.length, ingests: followed.length, backfilled, ms: Date.now() - started },
+    { task: job.task, rescored, rejudged, graphs: rows.length, ingests: followed.length, backfilled, snapshotsDeleted, ms: Date.now() - started },
     "maintenance:done",
   );
   return { task: job.task, rescored, rejudged, graphs: rows.length, ingests: followed.length, backfilled };
