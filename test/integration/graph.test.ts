@@ -78,6 +78,19 @@ describe("buildTopicGraph", () => {
     expect(rows.filter((r) => r.src === tokio || r.dst === tokio)).toEqual([]);
   });
 
+  it("leaves out stories judged off-topic", async () => {
+    await story("g5", daysAgo(1), [{ text: "Dallas Cowboys", type: "ORG" }, E.rust]);
+    await buildTopicGraph(TOPIC);
+    const cowboys = entityNodeId({ text: "Dallas Cowboys", type: "ORG" });
+    expect(weightOf(await edges(), "MENTIONS", topicNodeId(TOPIC), cowboys)).toBe(1);
+    await pool.query("UPDATE item_topics SET relevant = false WHERE item_id = 'g5'");
+    await buildTopicGraph(TOPIC);
+    const { rows } = await pool.query("SELECT 1 FROM edges WHERE src = $1 AND dst = $2", [topicNodeId(TOPIC), cowboys]);
+    expect(rows).toHaveLength(0);
+    await pool.query("DELETE FROM items WHERE id = 'g5'");
+    await buildTopicGraph(TOPIC);
+  });
+
   it("only counts primary stories, not duplicates", async () => {
     await story("g4", daysAgo(1), [E.rust]);
     await pool.query("UPDATE items SET duplicate_of = 'g1' WHERE id = 'g4'");
