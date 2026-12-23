@@ -1,5 +1,5 @@
 // src/sources/feed.ts
-// RSS 2.0 and Atom → one entry shape. Used by Google News and generic RSS feeds.
+// RSS 2.0, RSS 1.0 (RDF) and Atom → one entry shape. Used by Google News and generic RSS feeds.
 import { XMLParser } from "fast-xml-parser";
 import { decodeEntities } from "../util/text.js";
 
@@ -75,6 +75,23 @@ export function parseFeed(xml: string): FeedEntry[] {
       .filter((e) => e.title && e.link);
   }
 
+  // RSS 1.0 (RDF, e.g. Deutsche Welle): items sit beside the channel, not in it; no guid (the
+  // id is the item's rdf:about), and dates are Dublin Core.
+  if (doc?.["rdf:RDF"]) {
+    const items: any[] = doc["rdf:RDF"].item ?? [];
+    return items
+      .map((i): FeedEntry => ({
+        id: i["@_rdf:about"] ?? null,
+        title: text(i.title) ?? "",
+        link: text(i.link?.[0]) ?? i["@_rdf:about"] ?? "",
+        published: iso(i["dc:date"]),
+        summary: text(i["content:encoded"]) ?? text(i.description),
+        author: text(i["dc:creator"]),
+        sourceName: null,
+      }))
+      .filter((e) => e.title && e.link);
+  }
+
   if (doc?.feed) {
     const entries: any[] = doc.feed.entry ?? [];
     return entries
@@ -90,5 +107,5 @@ export function parseFeed(xml: string): FeedEntry[] {
       .filter((e) => e.title && e.link);
   }
 
-  throw new FeedParseError("Not an RSS 2.0 or Atom document");
+  throw new FeedParseError("Not an RSS 2.0, RSS 1.0 or Atom document");
 }
