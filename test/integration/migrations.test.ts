@@ -42,7 +42,7 @@ describe("runMigrations", () => {
   it("creates the schema on an empty database, then is a no-op", async () => {
     const { pool } = await freshDb();
     expect(await runMigrations(pool)).toEqual({ applied: ALL, alreadyApplied: 0 });
-    expect(await tables(pool)).toEqual(["edges", "failed_jobs", "item_entities", "item_topics", "items", "llm_calls", "nodes", "schema_migrations"]);
+    expect(await tables(pool)).toEqual(["edges", "failed_jobs", "item_analyses", "item_entities", "item_topics", "items", "llm_calls", "nodes", "schema_migrations"]);
     expect(await runMigrations(pool)).toEqual({ applied: [], alreadyApplied: ALL.length });
   });
 
