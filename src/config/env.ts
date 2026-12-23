@@ -44,6 +44,10 @@ const EnvSchema = z.object({
 
   DEFAULT_SOURCES: csv,
   DEFAULT_WINDOW: z.enum(WINDOWS).default("24h"),
+  /** If set, logs are also written to <LOG_DIR>/bot.<date>.N.log, rotated daily. */
+  LOG_DIR: optionalString,
+  /** Rotated log files kept in LOG_DIR. */
+  LOG_KEEP_FILES: z.coerce.number().int().min(1).max(365).default(14),
   RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
   /** A repeated ingest of the same topic/window/sources within this many seconds reuses the last one. 0 = always refetch. */
   /** How often stored scores are recomputed (recency decays). 0 = never. */

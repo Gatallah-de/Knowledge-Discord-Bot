@@ -41,6 +41,12 @@ services:
       PG_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/knowbot
       REDIS_URL: redis://redis:6379
       NODE_ENV: production
+      LOG_DIR: /var/log/knowledge-bot
+    volumes: [botlogs:/var/log/knowledge-bot]
+    # Docker's own copy of stdout is rotated too; the full history is in the botlogs volume.
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -48,3 +54,4 @@ services:
 volumes:
   pgdata:
   redisdata:
+  botlogs:

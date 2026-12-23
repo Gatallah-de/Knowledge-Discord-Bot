@@ -67,6 +67,9 @@ jobs:
           echo "$out" | tail -5
           test "$code" -ne 0
           echo "$out" | grep -q "Missing DISCORD_TOKEN and DISCORD_APP_ID"
+      - name: Logs are written to the log volume
+        run: |
+          docker compose run --rm --no-deps --entrypoint sh bot -c 'grep -h "Missing DISCORD_TOKEN" /var/log/knowledge-bot/bot.*.log'
       - name: Native canvas works in the runtime image
         run: docker compose run --rm --no-deps bot node -e "import('canvas').then(c => c.createCanvas(8,8).toBuffer('image/png'))"
       - if: always()
