@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hashId, sha1Hex, shortHash } from "../src/util/hashing.js";
+import { hashId, sha1Hex, shortHash } from "../../src/util/hashing.js";
 
 describe("hashing", () => {
   it("hashId is deterministic and order-sensitive", () => {

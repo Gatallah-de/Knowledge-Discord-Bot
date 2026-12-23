@@ -1,143 +1,102 @@
 // src/workers/ingestWorker.ts
-import { makeWorker, makeQueue } from "../queue/client.js";
-import { JOBS, type IngestJob } from "../queue/jobs.js";
+import { makeWorker, getQueue } from "../queue/client.js";
+import { JOBS, jobKey, type IngestJob } from "../queue/jobs.js";
 import { log } from "../util/logger.js";
 
-import { upsertItem } from "../db/items.js";
+import { upsertItem, type Item } from "../db/items.js";
 import { rescoreItemById } from "../core/scoring.js";
 import { extractEntities } from "../core/entities.js";
 
-import { SOURCES, type WindowOpt, type NormalizedItem } from "../sources/index.js";
-import { sourcesConfig } from "../config/index.js";
+import {
+  SOURCES,
+  defaultContext,
+  enabledSources,
+  windowToDays,
+  type NormalizedItem,
+  type SourceAdapter,
+  type SourceContext,
+} from "../sources/index.js";
 
-/* Queues we publish to */
-const { q: enrichQ } = makeQueue(JOBS.ENRICH);
-const { q: graphQ }  = makeQueue(JOBS.BUILD_GRAPH);
+const PER_SOURCE_LIMIT = 50;
 
-/* ------------------------------ helpers ------------------------------ */
-function hoursSince(iso?: string | null) {
-  if (!iso) return 9_999;
-  return (Date.now() - new Date(iso).getTime()) / 36e5;
-}
-function parseWindowToDays(window: WindowOpt): number {
-  return window === "7d" ? 7 : window === "30d" ? 30 : 1;
-}
+export type SourceCounts = { fetched: number; kept: number; outsideWindow: number; error?: string };
+export type IngestResult = { topic: string; counts: Record<string, SourceCounts>; durationMs: number };
 
-// Topic aliases help catch near-matches in titles
-const TOPIC_ALIASES: Record<string, string[]> = {
-  ai: ["ai", "artificial intelligence", "openai", "machine learning", "ml", "neural network", "llm"],
-  react: ["react", "reactjs", "react.js"],
-  javascript: ["javascript", "js", "ecmascript", "es6", "node.js", "nodejs"],
-  kubernetes: ["kubernetes", "k8s"],
-  rust: ["rust", "rustlang"],
+export type IngestDeps = {
+  sources?: ReadonlyMap<string, SourceAdapter>;
+  context?: () => SourceContext;
+  enabled?: () => readonly string[];
 };
 
-function buildMatchers(topic: string): RegExp[] {
-  const t = topic.trim().toLowerCase();
-  const aliases = TOPIC_ALIASES[t] ?? [t];
-  return aliases.map((a) => {
-    const safe = a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`(^|\\W)${safe}(\\W|$)`, "i");
-  });
-}
-function titleMatchesTopic(title: string | undefined | null, topic: string): boolean {
-  if (!title) return false;
-  return buildMatchers(topic).some((rx) => rx.test(title));
+function isWithinWindow(item: NormalizedItem, days: number, now: Date): boolean {
+  if (!item.published_at) return false;
+  const ageMs = now.getTime() - new Date(item.published_at).getTime();
+  // Small tolerance for clock skew between us and the source.
+  return ageMs <= days * 86_400_000 && ageMs >= -3_600_000;
 }
 
-type Counters = { fetched: number; considered: number; kept: number; errors: number };
-const emptyCounters = (): Counters => ({ fetched: 0, considered: 0, kept: 0, errors: 0 });
-
-/* ------------------------------- worker ------------------------------- */
-makeWorker<IngestJob>(JOBS.INGEST, async ({ data }) => {
-  const topic = data.topic.trim();
-  const topicLc = topic.toLowerCase();
-  const window = data.window as WindowOpt;
-  const days = parseWindowToDays(window);
-
-  // Only allow sources that are both requested and enabled in YAML
-  const enabled = new Set((sourcesConfig.enabled ?? []).map((s) => s.toLowerCase()));
-  const requested = (data.sources ?? []).map((s) => s.toLowerCase());
-  const sources = requested.filter((s) => enabled.has(s) && SOURCES.has(s));
-
-  const counts: Record<string, Counters> = {};
-  const started = Date.now();
-
-  log.info({ topic, sources, window }, "ingest:start");
-
-  // persist → rescore → enqueue enrich
-  const persistAndQueue = async (
-    n: NormalizedItem & { summary?: string | null } & Record<string, unknown>,
-  ) => {
-    // ✅ combine title+summary; extractor expects a single string
-    const text = [n.title, n.summary].filter(Boolean).join(" — ");
-    const ents = extractEntities(text); // returns Entity[]
-
-    // ✅ coerce nullable fields to what DB expects
-    const payload = {
-      ...n,
-      title: n.title ?? undefined,
-      summary: n.summary ?? undefined,
-      author: n.author ?? undefined,
-      // keep published_at as string|null (undefined → null for consistency)
-      published_at: n.published_at === undefined ? null : n.published_at,
-      topics: [topicLc],
-      entities: ents,
-    };
-
-    await upsertItem(payload as any);
-    await rescoreItemById(n.id);
-
-    // idempotent enrich via deterministic jobId
-    await enrichQ.add(
-      JOBS.ENRICH,
-      { itemId: n.id },
-      { jobId: `enrich:${n.id}`, removeOnComplete: 200, removeOnFail: 200 },
-    );
+async function persistAndQueue(n: NormalizedItem, topicLc: string): Promise<void> {
+  const entities = extractEntities([n.title, n.summary].filter(Boolean).join(" — "));
+  const item: Item = {
+    ...n,
+    raw: (n.raw ?? {}) as Record<string, unknown>,
+    topics: [topicLc],
+    entities,
   };
+  await upsertItem(item);
+  await rescoreItemById(n.id);
+  await getQueue(JOBS.ENRICH).add(
+    JOBS.ENRICH,
+    { itemId: n.id },
+    { jobId: jobKey("enrich", n.id), removeOnComplete: 200, removeOnFail: 200 },
+  );
+}
 
-  // Iterate over requested+enabled sources using the registry
-  for (const key of sources) {
-    const adapter = SOURCES.get(key)!;
-    counts[key] = emptyCounters();
+/** Ingest one topic from the requested (and enabled) sources. */
+export async function runIngest(job: IngestJob, deps: IngestDeps = {}): Promise<IngestResult> {
+  const sources = deps.sources ?? SOURCES;
+  const enabled = new Set(deps.enabled?.() ?? enabledSources());
+  const ctx = { warn: (msg: string, detail?: Record<string, unknown>) => log.warn(detail, msg), ...(deps.context ?? defaultContext)() };
 
+  const topic = job.topic.trim();
+  const topicLc = topic.toLowerCase();
+  const days = windowToDays(job.window);
+  const keys = [...new Set(job.sources.map((s) => s.toLowerCase()))].filter((k) => enabled.has(k) && sources.has(k));
+
+  const started = Date.now();
+  const counts: Record<string, SourceCounts> = {};
+  log.info({ topic, sources: keys, window: job.window }, "ingest:start");
+
+  for (const key of keys) {
+    const c: SourceCounts = (counts[key] = { fetched: 0, kept: 0, outsideWindow: 0 });
     try {
-      // fetch raw hits with unified signature
-      const rawHits = await adapter.fetch({ topic, window });
-      counts[key].fetched = rawHits.length;
-
-      // normalize array → items
-      const items = adapter.normalize(rawHits);
-
-      for (const it of items as Array<NormalizedItem & { summary?: string | null }>) {
-        counts[key].considered++;
-
-        // light topic/title filter for noisy sources (keeps HN/Reddit sane)
-        if ((key === "hn" || key === "reddit") && !titleMatchesTopic(it.title, topic)) continue;
-
-        const recencyH = hoursSince(it.published_at);
-        if (recencyH > days * 24) continue;
-
-        await persistAndQueue(it);
-        counts[key].kept++;
+      const items = await sources.get(key)!.search({ topic, window: job.window, limit: PER_SOURCE_LIMIT }, ctx);
+      c.fetched = items.length;
+      const now = ctx.now();
+      for (const it of items) {
+        if (!isWithinWindow(it, days, now)) {
+          c.outsideWindow++;
+          continue;
+        }
+        await persistAndQueue(it, topicLc);
+        c.kept++;
       }
-    } catch (e: any) {
-      counts[key].errors++;
-      log.error({ source: key, err: e?.message, stack: e?.stack }, "ingest:source:error");
+    } catch (err) {
+      c.error = (err as Error)?.message ?? String(err);
+      log.error({ source: key, err }, "ingest:source:error");
     }
   }
 
-  // Kick the graph builder once per ingest run for this topic (idempotent)
-  try {
-    await graphQ.add(
-      JOBS.BUILD_GRAPH,
-      { topic },
-      { jobId: `graph:${topic}`, removeOnComplete: 200, removeOnFail: 200 },
-    );
-  } catch {
-    // non-fatal
-  }
+  // Kick the graph builder once per ingest run for this topic.
+  await getQueue(JOBS.BUILD_GRAPH)
+    .add(JOBS.BUILD_GRAPH, { topic }, { jobId: jobKey("graph", topic), removeOnComplete: 200, removeOnFail: 200 })
+    .catch((err) => log.warn({ err, topic }, "ingest:graph_enqueue_failed"));
 
-  const durationMs = Date.now() - started;
-  log.info({ topic, window, durationMs, counts }, "ingest:done");
-});
+  const result = { topic, counts, durationMs: Date.now() - started };
+  log.info(result, "ingest:done");
+  return result;
+}
+
+export function startIngestWorker(deps: IngestDeps = {}) {
+  return makeWorker<IngestJob>(JOBS.INGEST, ({ data }) => runIngest(data, deps));
+}

@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { topicMatcher, topicSlug } from "../../src/core/topicMatch.js";
+
+describe("topicMatcher", () => {
+  it("matches whole words case-insensitively", () => {
+    const m = topicMatcher("Rust");
+    expect(m("Why we rewrote it in rust")).toBe(true);
+    expect(m("Rust: a retrospective")).toBe(true);
+    expect(m("Trusty old tools")).toBe(false);
+    expect(m(null)).toBe(false);
+  });
+
+  it("uses aliases", () => {
+    const m = topicMatcher("kubernetes");
+    expect(m("Scaling k8s clusters")).toBe(true);
+  });
+
+  it("escapes regex characters and handles non-ASCII boundaries", () => {
+    expect(topicMatcher("c++")("Modern C++ in 2027")).toBe(true);
+    expect(topicMatcher("node.js")("nodeXjs")).toBe(false);
+    expect(topicMatcher("café")("Le café du coin")).toBe(true);
+  });
+});
+
+describe("topicSlug", () => {
+  it("lowercases and strips non-alphanumerics", () => {
+    expect(topicSlug("Machine Learning")).toBe("machinelearning");
+    expect(topicSlug("C++")).toBe("c");
+    expect(topicSlug("!!!")).toBe("");
+  });
+});

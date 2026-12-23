@@ -1,6 +1,6 @@
 // src/workers/enrichWorker.ts
-import { makeWorker, makeQueue } from "../queue/client.js";
-import { JOBS, type EnrichJob } from "../queue/jobs.js";
+import { makeWorker, getQueue } from "../queue/client.js";
+import { JOBS, jobKey, type EnrichJob } from "../queue/jobs.js";
 import { log } from "../util/logger.js";
 import { pool } from "../db/pg.js";
 
@@ -9,7 +9,7 @@ import { canonicalizeUrl } from "../util/canonical.js";
 import { sha1Hex } from "../util/hashing.js";
 import { rescoreItemById } from "../core/scoring.js";
 
-const { q: graphQ } = makeQueue(JOBS.BUILD_GRAPH);
+const graphQ = () => getQueue(JOBS.BUILD_GRAPH);
 
 /**
  * ENRICH worker (idempotent)
@@ -48,7 +48,8 @@ function strongEntity(text: string): boolean {
   return !/^(would|consider|replacement|question|help|guide|tips)$/i.test(t);
 }
 
-makeWorker<EnrichJob>(JOBS.ENRICH, async ({ data }) => {
+export function startEnrichWorker() {
+  return makeWorker<EnrichJob>(JOBS.ENRICH, async ({ data }) => {
   const { itemId } = data;
 
   try {
@@ -165,10 +166,10 @@ makeWorker<EnrichJob>(JOBS.ENRICH, async ({ data }) => {
       const uniq = new Set(topics);
       await Promise.all(
         Array.from(uniq).map((t) =>
-          graphQ.add(
+          graphQ().add(
             JOBS.BUILD_GRAPH,
             { topic: t, limit: 100 as number },
-            { jobId: `graph:${t}`, removeOnComplete: 200, removeOnFail: 200 },
+            { jobId: jobKey("graph", t), removeOnComplete: 200, removeOnFail: 200 },
           ),
         ),
       );
@@ -190,3 +191,4 @@ makeWorker<EnrichJob>(JOBS.ENRICH, async ({ data }) => {
     log.error({ itemId, err: err?.message, stack: err?.stack }, "enrich:error");
   }
 });
+}

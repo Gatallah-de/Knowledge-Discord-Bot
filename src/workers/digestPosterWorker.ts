@@ -66,7 +66,8 @@ function chunkDescription(lines: string[], maxPerEmbed = 4096): string[] {
   return chunks;
 }
 
-makeWorker<DigestPostPayload>(JOBS.DIGEST_POST, async ({ data }) => {
+export function startDigestPosterWorker() {
+  return makeWorker<DigestPostPayload>(JOBS.DIGEST_POST, async ({ data }) => {
   const topic = String(data.topic ?? "").trim();
   const window = (data.window ?? "24h") as WindowOpt;
   const pageSize = Math.max(1, Math.min(25, Number(data.pageSize ?? 6))); // Discord-friendly
@@ -75,7 +76,7 @@ makeWorker<DigestPostPayload>(JOBS.DIGEST_POST, async ({ data }) => {
     ? Array.from(new Set(data.sources.map((s) => String(s).toLowerCase()).filter(Boolean)))
     : ["hn"];
 
-  const webhook = data.webhookUrl || (env as any).DIGEST_WEBHOOK_URL;
+  const webhook = data.webhookUrl || env.DIGEST_WEBHOOK_URL;
   if (!webhook) throw new Error("No DIGEST_WEBHOOK_URL set");
   if (!topic) throw new Error("No topic provided");
 
@@ -115,3 +116,4 @@ makeWorker<DigestPostPayload>(JOBS.DIGEST_POST, async ({ data }) => {
     throw err; // let BullMQ record failure/attempts
   }
 });
+}

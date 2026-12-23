@@ -1,11 +1,30 @@
-# Which sources are enabled for ingestion
+# Sources used for ingestion. Keys: hn, gnews, github, lobsters, devto, rss
 enabled:
   - hn
-  - reddit
+  - gnews
   - github
-  - gnews  
+  - lobsters
+  - devto
+  - rss
 
-# Weights used in scoring formula
+# Generic RSS/Atom feeds for the `rss` source. Entries are kept when their title or
+# summary mentions the topic.
+rss:
+  feeds:
+    - name: GitHub Blog
+      url: https://github.blog/feed/
+    - name: Cloudflare Blog
+      url: https://blog.cloudflare.com/rss/
+    - name: Rust Blog
+      url: https://blog.rust-lang.org/feed.xml
+    - name: The Go Blog
+      url: https://go.dev/blog/feed.atom
+    - name: Kubernetes Blog
+      url: https://kubernetes.io/feed.xml
+    - name: Mozilla Hacks
+      url: https://hacks.mozilla.org/feed/
+
+# Weights used in the scoring formula (normalized to sum to 1)
 weights:
   recency: 0.5
   engagement: 0.4

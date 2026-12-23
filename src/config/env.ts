@@ -1,34 +1,83 @@
 // src/config/env.ts
-export type NodeEnv = "development" | "production" | "test";
+// Single, validated source of runtime configuration. Import `env` instead of reading process.env.
+import { z } from "zod";
 
-export type Env = {
-  DISCORD_TOKEN: string;
-  DISCORD_APP_ID: string;
-  PG_URL: string;
-  REDIS_URL: string;
-  NODE_ENV: NodeEnv;
-  DEV_GUILD_ID?: string;
+export const WINDOWS = ["24h", "7d", "30d"] as const;
+export type WindowOpt = (typeof WINDOWS)[number];
 
-  ADMIN_ROLE_IDS: string[];
-  ADMIN_CHANNEL_IDS: string[];
-};
+/** Comma-separated list → trimmed, non-empty strings. */
+const csv = z
+  .string()
+  .optional()
+  .transform((v) =>
+    (v ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
 
-/** split comma-separated env values into a clean string[] */
-function csv(val?: string | null): string[] {
-  return (val ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+/** Empty strings (as left by a copied .env.example) count as unset. */
+const optionalString = z
+  .string()
+  .optional()
+  .transform((v) => (v && v.trim() ? v.trim() : undefined));
+
+const snowflake = z.string().regex(/^\d{17,20}$/, "must be a Discord ID (17–20 digits)");
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+
+  PG_URL: z.url({ protocol: /^postgres(ql)?$/, error: "must be a postgres:// URL" }),
+  REDIS_URL: z.url({ protocol: /^rediss?$/, error: "must be a redis:// URL" }),
+
+  // Discord: validated lazily by discordEnv(), so scripts and workers can run without a token.
+  DISCORD_TOKEN: optionalString,
+  DISCORD_APP_ID: optionalString,
+  DEV_GUILD_ID: optionalString.pipe(snowflake.optional()),
+
+  ADMIN_ROLE_IDS: csv.pipe(z.array(snowflake)),
+  ADMIN_CHANNEL_IDS: csv.pipe(z.array(snowflake)),
+
+  DIGEST_WEBHOOK_URL: optionalString.pipe(z.url({ protocol: /^https$/ }).optional()),
+  GITHUB_TOKEN: optionalString,
+
+  DEFAULT_SOURCES: csv,
+  DEFAULT_WINDOW: z.enum(WINDOWS).default("24h"),
+  RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+});
+
+export type Env = z.infer<typeof EnvSchema>;
+
+export class ConfigError extends Error {
+  override name = "ConfigError";
 }
 
-export const env: Env = {
-  DISCORD_TOKEN: process.env.DISCORD_TOKEN!,
-  DISCORD_APP_ID: process.env.DISCORD_APP_ID!,
-  PG_URL: process.env.PG_URL!,
-  REDIS_URL: process.env.REDIS_URL!,
-  NODE_ENV: (process.env.NODE_ENV as NodeEnv) ?? "development",
-  DEV_GUILD_ID: process.env.DEV_GUILD_ID,
+function formatIssues(error: z.ZodError): string {
+  return error.issues.map((i) => `  - ${i.path.join(".") || "(root)"}: ${i.message}`).join("\n");
+}
 
-  ADMIN_ROLE_IDS: csv(process.env.ADMIN_ROLE_IDS),
-  ADMIN_CHANNEL_IDS: csv(process.env.ADMIN_CHANNEL_IDS),
-};
+/** Parse and validate an environment object. Pure: exported for tests. */
+export function loadEnv(source: Record<string, string | undefined>): Env {
+  const parsed = EnvSchema.safeParse(source);
+  if (!parsed.success) {
+    throw new ConfigError(`Invalid configuration:\n${formatIssues(parsed.error)}\nSee .env.example.`);
+  }
+  return parsed.data;
+}
+
+export type DiscordEnv = { DISCORD_TOKEN: string; DISCORD_APP_ID: string; DEV_GUILD_ID?: string };
+
+/** Discord credentials, required only by the bot process. */
+export function discordEnv(e: Env = env): DiscordEnv {
+  const missing = (["DISCORD_TOKEN", "DISCORD_APP_ID"] as const).filter((k) => !e[k]);
+  if (missing.length) {
+    throw new ConfigError(`Missing ${missing.join(" and ")}: required to run the bot. See .env.example.`);
+  }
+  if (!/^\d{17,20}$/.test(e.DISCORD_APP_ID!)) {
+    throw new ConfigError("DISCORD_APP_ID: must be a Discord ID (17–20 digits)");
+  }
+  return { DISCORD_TOKEN: e.DISCORD_TOKEN!, DISCORD_APP_ID: e.DISCORD_APP_ID!, DEV_GUILD_ID: e.DEV_GUILD_ID };
+}
+
+export const env: Env = loadEnv(process.env);

@@ -1,5 +1,6 @@
 import { pool } from "../db/pg.js";
 import { sourcesConfig } from "../config/index.js";
+import { engagementFactor } from "./engagement.js";
 
 /**
  * Scoring weights come from YAML (config/sources.yml → sourcesConfig.weights).
@@ -36,24 +37,6 @@ function recencyFactor(publishedISO?: string | null) {
   const HALF_LIFE_H = 24;
   // Exponential decay to [0..1]
   return Math.pow(0.5, ageHours / HALF_LIFE_H);
-}
-
-function engagementFactor(source: string | null | undefined, engagement?: any) {
-  const s = (source ?? "").toLowerCase();
-  if (!engagement || typeof engagement !== "object") return 0;
-
-  // Per-source rough caps (map to [0..1])
-  if (s === "github" && Number.isFinite(engagement.stars)) {
-    return Math.min(1, Number(engagement.stars) / 2000); // ~2k★ tops out
-  }
-  if ((s === "hn" || s === "hackernews") && Number.isFinite(engagement.score)) {
-    return Math.min(1, Number(engagement.score) / 500); // ~500 points tops out
-  }
-  if (s === "reddit" && Number.isFinite(engagement.upvotes)) {
-    return Math.min(1, Number(engagement.upvotes) / 5000); // ~5k upvotes tops out
-  }
-  // gnews / general web often lacks structured engagement
-  return 0;
 }
 
 /* ------------------------ Core scoring logic ----------------------- */

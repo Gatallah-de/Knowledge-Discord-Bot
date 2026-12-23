@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractEntities, mergeEntities } from "../src/core/entities.js";
+import { extractEntities, mergeEntities } from "../../src/core/entities.js";
 
 const texts = (s: string) => extractEntities(s).map((e) => e.text);
 

@@ -1,5 +1,5 @@
 // src/queue/client.ts
-import { Queue, Worker, QueueEvents, type JobsOptions, type Processor } from "bullmq";
+import { Queue, Worker, QueueEvents, type JobsOptions, type Processor, type WorkerOptions } from "bullmq";
 import * as IORedis from "ioredis";
 import { env } from "../config/env.js";
 import { pool } from "../db/pg.js";
@@ -113,9 +113,9 @@ async function persistFailedJob(queueName: string, job: any, err: any) {
 export function makeWorker<T>(
   name: string,
   handler: Processor<T, any, string>,
-  opts: Partial<ConstructorParameters<typeof Worker>[2]> = {},
+  opts: Partial<WorkerOptions> = {},
 ) {
-  const mergedOpts: ConstructorParameters<typeof Worker>[2] = {
+  const mergedOpts: WorkerOptions = {
     concurrency: opts?.concurrency ?? 4,
     lockDuration: opts?.lockDuration ?? 30_000,
     ...opts,
@@ -134,7 +134,7 @@ export function makeWorker<T>(
   });
 
   worker.on("completed", (job) => {
-    if (process.env.NODE_ENV !== "production") {
+    if (env.NODE_ENV !== "production") {
       console.log(`[queue:${name}] job completed id=${job?.id}`);
     }
   });

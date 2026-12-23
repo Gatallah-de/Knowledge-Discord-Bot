@@ -1,12 +1,12 @@
 // src/queue/publish.ts
 import { makeQueue } from "./client.js";
-import { JOBS, type IngestJob } from "./jobs.js";
+import { JOBS, jobKey, type IngestJob } from "./jobs.js";
 
 const { q, events } = makeQueue(JOBS.INGEST);
 
 /** Deterministic job id: topic + window + sorted sources */
 export function ingestJobId(j: IngestJob) {
-  return `${j.topic}:${j.window}:${[...j.sources].sort().join(",")}`;
+  return jobKey("ingest", j.topic, j.window, [...j.sources].sort().join(","));
 }
 
 /** Publish an ingest job with sane defaults + backoff */

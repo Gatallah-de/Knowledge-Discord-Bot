@@ -1,0 +1,79 @@
+{
+  "hits": [
+    {
+      "_tags": [
+        "story",
+        "author_erfanzar",
+        "story_51022963",
+        "show_hn",
+        "front_page"
+      ],
+      "author": "user1",
+      "created_at": "2026-12-23T13:43:24Z",
+      "created_at_i": 1798033404,
+      "num_comments": 20,
+      "objectID": "51022963",
+      "points": 122,
+      "story_id": 51022963,
+      "title": "Show HN: Inferrax – Rust and Metal 4.1 LLM engine running 95B MoE in 23 GiB",
+      "updated_at": "2026-12-23T16:12:40Z",
+      "url": "https://github.com/erfanzar/inferrex"
+    },
+    {
+      "_tags": [
+        "story",
+        "author_madars",
+        "story_50946046"
+      ],
+      "author": "user2",
+      "created_at": "2026-12-18T02:14:33Z",
+      "created_at_i": 1797560073,
+      "num_comments": 69,
+      "objectID": "50946046",
+      "points": 118,
+      "story_id": 50946046,
+      "title": "GCC, Clang and Rust string sorting is quadratically slow",
+      "updated_at": "2026-12-22T20:20:49Z",
+      "url": "https://github.com/tczajka/slow-sort"
+    },
+    {
+      "_tags": [
+        "story",
+        "author_aragilar",
+        "story_51016989"
+      ],
+      "author": "user3",
+      "created_at": "2026-12-23T01:28:56Z",
+      "created_at_i": 1797989336,
+      "num_comments": 34,
+      "objectID": "51016989",
+      "points": 53,
+      "story_id": 51016989,
+      "title": "2027 will be a pivotal year for Rust",
+      "updated_at": "2026-12-23T14:38:54Z",
+      "url": null
+    },
+    {
+      "_tags": [
+        "story",
+        "author_erfanzar",
+        "story_51022963",
+        "show_hn",
+        "front_page"
+      ],
+      "author": "user4",
+      "created_at": "2026-12-23T13:43:24Z",
+      "created_at_i": 1798033404,
+      "num_comments": 20,
+      "objectID": "999999",
+      "points": 122,
+      "story_id": 51022963,
+      "title": "Ask HN: What are you working on?",
+      "updated_at": "2026-12-23T16:12:40Z",
+      "url": "https://example.com/rust-notes"
+    }
+  ],
+  "nbHits": 4,
+  "page": 0,
+  "hitsPerPage": 4
+}

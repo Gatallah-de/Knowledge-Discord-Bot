@@ -73,7 +73,8 @@ async function writeEdges(
 }
 
 /* ---------------- Worker ---------------- */
-makeWorker<GraphJob>(
+export function startGraphWorker() {
+  return makeWorker<GraphJob>(
   JOBS.BUILD_GRAPH,
   async ({ data }) => {
     const started = Date.now();
@@ -175,3 +176,4 @@ makeWorker<GraphJob>(
   },
   { concurrency: 2 },
 );
+}

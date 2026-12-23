@@ -66,3 +66,11 @@ export function isGraphJob(data: unknown): data is GraphJob {
 export function isDigestPostJob(data: unknown): data is DigestPostJob {
   return typeof (data as DigestPostJob)?.topic === "string";
 }
+
+/**
+ * Deterministic custom job id from parts. BullMQ rejects ids containing ":" (outside its
+ * legacy repeat format), so parts are URI-encoded (which escapes ":" and "|") and joined with "|".
+ */
+export function jobKey(...parts: Array<string | number>): string {
+  return parts.map((p) => encodeURIComponent(String(p))).join("|");
+}

@@ -11,16 +11,13 @@ import {
   ButtonStyle,
 } from "discord.js";
 
-import { env } from "../config/env.js";
-import { migrate, pool } from "../db/pg.js";
+import { env, discordEnv } from "../config/env.js";
+import { pool, closePool } from "../db/pg.js";
+import { runMigrations } from "../db/migrate.js";
+import { closeQueueEvents, closeQueues, closeRedis } from "../queue/client.js";
+import { startWorkers, stopWorkers } from "../workers/index.js";
 import { registerCommands, handlers } from "./commands/register.js";
 import { log } from "../util/logger.js";
-
-// Workers (dev: same process; prod: run separately)
-import "../workers/ingestWorker.js";
-import "../workers/enrichWorker.js";
-import "../workers/graphWorker.js";
-import "../workers/digestPosterWorker.js";
 
 // Digest helpers
 import { renderDigestEmbed } from "./commands/digest.js";
@@ -122,10 +119,17 @@ async function safeReply(
 /* ====================================================================== */
 
 async function main() {
-  // 1) DB schema
-  await migrate();
+  // 1) Fail fast on missing Discord credentials, before touching anything else
+  const discord = discordEnv();
 
-  // 2) Register slash commands
+  // 2) DB schema
+  const migrations = await runMigrations(pool, { log: (m) => log.info(m) });
+  log.info(migrations, "migrations complete");
+
+  // 3) Pipeline workers run in-process
+  const workers = startWorkers();
+
+  // 4) Register slash commands
   await registerCommands();
 
   // 3) Discord client
@@ -222,12 +226,21 @@ async function main() {
   /* --------------------------- Graceful shutdown --------------------------- */
   const shutdown = async (signal: string) => {
     log.info({ signal }, "shutdown");
-    try {
-      await client.destroy();
-    } catch { /* best-effort */ }
-    try {
-      await pool.end();
-    } catch { /* best-effort */ }
+    const step = async (name: string, fn: () => Promise<unknown>) => {
+      try {
+        await fn();
+      } catch (err) {
+        log.warn({ err, step: name }, "shutdown step failed");
+      }
+    };
+    await step("discord", () => client.destroy());
+    await step("workers", () => stopWorkers(workers));
+    await step("queues", async () => {
+      await closeQueueEvents();
+      await closeQueues();
+      await closeRedis();
+    });
+    await step("postgres", closePool);
     process.exit(0);
   };
   process.on("SIGINT", () => shutdown("SIGINT"));
@@ -242,13 +255,12 @@ async function main() {
   });
 
   // 6) Login last
-  await client.login(env.DISCORD_TOKEN);
+  await client.login(discord.DISCORD_TOKEN);
 }
 
 main().catch((err) => {
-  log.error({ err, stack: err?.stack }, "fatal");
-  pool
-    .end()
-    .catch(() => {})
+  log.fatal({ err }, err?.name === "ConfigError" ? err.message : "fatal");
+  closePool()
+    .catch(() => undefined)
     .finally(() => process.exit(1));
 });

@@ -1,0 +1,212 @@
+// End-to-end pipeline through real Postgres + Redis + BullMQ workers.
+// Sources are the real adapters, served recorded responses by a fake fetch.
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { Worker } from "bullmq";
+import { Redis } from "ioredis";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { pool, closePool } from "../../src/db/pg.js";
+import { runMigrations } from "../../src/db/migrate.js";
+import { closeQueueEvents, closeQueues, closeRedis, getQueue, getQueueEvents } from "../../src/queue/client.js";
+import { JOBS } from "../../src/queue/jobs.js";
+import { publishIngest } from "../../src/queue/publish.js";
+import { listDigestSchedules, scheduleDigest, unscheduleDigest } from "../../src/queue/schedule.js";
+import { startIngestWorker, type IngestResult } from "../../src/workers/ingestWorker.js";
+import { startEnrichWorker } from "../../src/workers/enrichWorker.js";
+import { startGraphWorker } from "../../src/workers/graphWorker.js";
+import { startDigestPosterWorker } from "../../src/workers/digestPosterWorker.js";
+import { stopWorkers } from "../../src/workers/index.js";
+import { hn } from "../../src/sources/hn.js";
+import { devto } from "../../src/sources/devto.js";
+import type { NormalizedItem, SourceAdapter } from "../../src/sources/types.js";
+import { hashId } from "../../src/util/hashing.js";
+import { FIXTURE_NOW, testContext } from "../helpers/fakeFetch.js";
+
+const { ctx, requests } = testContext([
+  { match: "https://hn.algolia.com/", file: "hn-search.json" },
+  { match: "https://dev.to/api/articles", file: "devto-articles.json" },
+]);
+
+// Two fake sources publishing the same story (different tracking params) for the dedupe check.
+const sameStory = (source: string, query: string): SourceAdapter => ({
+  key: source,
+  displayName: source,
+  async search(): Promise<NormalizedItem[]> {
+    return [
+      {
+        id: hashId([source, "same-story"]),
+        source,
+        url: `https://news.example/story/42?${query}`,
+        title: "Dedupe story about deduplication",
+        author: null,
+        published_at: new Date(FIXTURE_NOW.getTime() - 3_600_000).toISOString(),
+        engagement: {},
+        summary: null,
+        raw: {},
+      },
+    ];
+  },
+});
+
+const sources = new Map<string, SourceAdapter>([
+  ["hn", hn],
+  ["devto", devto],
+  ["fake_a", sameStory("fake_a", "utm_source=newsletter")],
+  ["fake_b", sameStory("fake_b", "fbclid=abc")],
+]);
+
+let workers: Worker[] = [];
+
+async function waitForIdle(queueNames: string[], timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  let quietPolls = 0;
+  while (Date.now() < deadline) {
+    const counts = await Promise.all(
+      queueNames.map((n) => getQueue(n).getJobCounts("waiting", "active", "delayed", "prioritized")),
+    );
+    const pending = counts.reduce((sum, c) => sum + Object.values(c).reduce((a, b) => a + b, 0), 0);
+    quietPolls = pending === 0 ? quietPolls + 1 : 0;
+    if (quietPolls >= 3) return;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`queues not idle after ${timeoutMs}ms: ${queueNames.join(", ")}`);
+}
+
+async function ingest(topic: string, srcs: string[]): Promise<IngestResult | undefined> {
+  const events = getQueueEvents(JOBS.INGEST);
+  await events.waitUntilReady();
+  const id = await publishIngest({ topic, sources: srcs, window: "7d" });
+  const job = await getQueue(JOBS.INGEST).getJob(id);
+  const result = (await job!.waitUntilFinished(events, 30_000)) as IngestResult | undefined;
+  await waitForIdle([JOBS.ENRICH, JOBS.BUILD_GRAPH]);
+  return result;
+}
+
+beforeAll(async () => {
+  await runMigrations(pool);
+  const redis = new Redis(process.env.REDIS_URL!);
+  await redis.flushall();
+  await redis.quit();
+  workers = [
+    startIngestWorker({ sources, context: () => ctx, enabled: () => [...sources.keys()] }),
+    startEnrichWorker(),
+    startGraphWorker(),
+    startDigestPosterWorker(),
+  ];
+});
+
+afterAll(async () => {
+  await stopWorkers(workers);
+  await closeQueueEvents();
+  await closeQueues();
+  await closeRedis();
+  await closePool();
+});
+
+describe("ingest → enrich → graph", () => {
+  let result: IngestResult | undefined;
+
+  beforeAll(async () => {
+    result = await ingest("rust", ["hn", "devto"]);
+  });
+
+  it("ingests from each requested source, applying the time window", () => {
+    expect(result?.counts.hn).toMatchObject({ fetched: 3, kept: 3 });
+    expect(result?.counts.devto).toMatchObject({ fetched: 3, kept: 3 });
+    expect(result?.counts.hn.error).toBeUndefined();
+  });
+
+  it("stores enriched, scored items tagged with the topic", async () => {
+    const { rows } = await pool.query(
+      `SELECT source, topics, canonical_hash, score FROM items WHERE 'rust' = ANY(topics) ORDER BY source`,
+    );
+    expect(rows).toHaveLength(6);
+    for (const r of rows) {
+      expect(r.canonical_hash).toMatch(/^[0-9a-f]{40}$/);
+      expect(r.score).toBeGreaterThan(0);
+    }
+  });
+
+  it("builds the topic's MENTIONS graph", async () => {
+    const topicNode = hashId(["topic", "rust"]);
+    const { rows } = await pool.query(
+      `SELECT count(*)::int AS n FROM edges WHERE src = $1 AND relation = 'MENTIONS'`,
+      [topicNode],
+    );
+    expect(rows[0].n).toBeGreaterThan(0);
+  });
+
+  it("records no failed jobs", async () => {
+    const { rows } = await pool.query("SELECT count(*)::int AS n FROM failed_jobs");
+    expect(rows[0].n).toBe(0);
+  });
+
+  // Known bug (audit), fixed in M2: the fixed job id makes BullMQ drop the repeat
+  // while the completed job is retained, so /digest never refreshes.
+  it.fails("re-ingests when the same topic is requested again", async () => {
+    const before = requests.length;
+    await ingest("rust", ["hn", "devto"]);
+    expect(requests.length).toBeGreaterThan(before);
+  });
+
+  // Known bug (audit), fixed in M2: the unique index on canonical_hash rejects the
+  // duplicate's update and the enrich worker swallows the error.
+  it.fails("links cross-source duplicates of the same story", async () => {
+    await ingest("dedupe", ["fake_a", "fake_b"]);
+    const { rows } = await pool.query(
+      `SELECT source, duplicate_of FROM items WHERE source IN ('fake_a', 'fake_b') ORDER BY source`,
+    );
+    expect(rows.filter((r) => r.duplicate_of !== null)).toHaveLength(1);
+  });
+});
+
+describe("digests", () => {
+  let server: Server;
+  let received: unknown[] = [];
+  let webhookUrl = "";
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        received.push(JSON.parse(body));
+        res.writeHead(204).end();
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    webhookUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`;
+  });
+
+  afterAll(() => new Promise<void>((r) => server.close(() => r())));
+
+  it("posts the top items for a topic to the webhook", async () => {
+    received = [];
+    const events = getQueueEvents(JOBS.DIGEST_POST);
+    await events.waitUntilReady();
+    const job = await getQueue(JOBS.DIGEST_POST).add(JOBS.DIGEST_POST, {
+      topic: "rust",
+      sources: ["hn", "devto"],
+      window: "30d",
+      webhookUrl,
+    });
+    await job.waitUntilFinished(events, 15_000);
+    expect(received).toHaveLength(1);
+    const embed = (received[0] as { embeds: Array<{ title: string; description: string; footer: { text: string } }> }).embeds[0];
+    expect(embed.title).toContain("rust");
+    expect(embed.description).toMatch(/^\*\*1\.\*\* \[/);
+    expect(embed.footer.text).toContain("total: 6");
+  });
+
+  it("schedules digests idempotently with a job scheduler", async () => {
+    const p = { topic: "Rust", sources: ["hn", "devto"], window: "24h" as const, pattern: "0 9 * * 1" };
+    const id = await scheduleDigest(p);
+    await scheduleDigest({ ...p, sources: ["devto", "hn"], pattern: "30 8 * * *" });
+    const schedules = await listDigestSchedules();
+    expect(schedules).toHaveLength(1);
+    expect(schedules[0]).toMatchObject({ key: id, pattern: "30 8 * * *" });
+    expect(await unscheduleDigest(id)).toBe(true);
+    expect(await listDigestSchedules()).toHaveLength(0);
+  });
+});

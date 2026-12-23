@@ -1,8 +1,8 @@
 import "dotenv/config";
-import { CFG } from "../src/config.js";
+import { env } from "../src/config/env.js";
 import { pool } from "../src/db/pg.js";
 
-const d = CFG.retentionDays;
+const d = env.RETENTION_DAYS;
 await pool.query(`
   DELETE FROM items WHERE created_at < now() - interval '${d} days';
   DELETE FROM edges WHERE last_seen   < now() - interval '${d} days';

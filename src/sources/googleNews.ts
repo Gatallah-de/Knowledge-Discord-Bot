@@ -1,72 +1,42 @@
-import axios from "axios";
-import { XMLParser } from "fast-xml-parser";
+// src/sources/googleNews.ts: Google News search RSS.
 import { hashId } from "../util/hashing.js";
+import { summarize } from "../util/text.js";
+import { getText, withQuery } from "./http.js";
+import { parseFeed, type FeedEntry } from "./feed.js";
+import { windowToDays, type NormalizedItem, type SourceAdapter } from "./types.js";
 
-export type GNewsItem = {
-  title: string;
-  link: string;
-  pubDate?: string;
-  source?: { "#text"?: string; "@_url"?: string } | string;
-  description?: string;
-};
-
-const parser = new XMLParser({
-  ignoreAttributes: false,
-  attributeNamePrefix: "@_",
-  trimValues: true,
-});
-
-/**
- * Fetch Google News search feed for a query using RSS.
- * Locale defaults are en-US; customize via params if needed.
- * Docs (informal): https://news.google.com/rss
- */
-export async function fetchGoogleNews(
-  query: string,
-  limit = 20,
-  opts?: { hl?: string; gl?: string; ceid?: string }, // e.g., hl=en-US, gl=US, ceid=US:en
-): Promise<GNewsItem[]> {
-  const hl = opts?.hl ?? "en-US";
-  const gl = opts?.gl ?? "US";
-  const ceid = opts?.ceid ?? "US:en";
-
-  const url = "https://news.google.com/rss/search";
-  const { data: xml } = await axios.get(url, {
-    params: { q: query, hl, gl, ceid },
-    // Set a UA to be polite
-    headers: { "User-Agent": "knowledge-bot/0.1 (GoogleNews RSS fetch)" },
-    timeout: 12_000,
-  });
-
-  const doc = parser.parse(xml);
-  const items: any[] = doc?.rss?.channel?.item ?? [];
-  // Normalize and slice
-  return items.slice(0, limit).map((i) => ({
-    title: i.title,
-    link: i.link,
-    pubDate: i.pubDate,
-    source: i.source,            // often like: { "#text": "Reuters", "@_url": "https://..." }
-    description: i.description,  // HTML summary
-  }));
+/** Google appends " - Publisher" to titles; drop it when it matches the <source>. */
+function cleanTitle(title: string, publisher: string | null): string {
+  const suffix = publisher ? ` - ${publisher}` : "";
+  return suffix && title.endsWith(suffix) ? title.slice(0, -suffix.length) : title;
 }
 
-export function normalizeGoogleNews(i: GNewsItem) {
-  const id = hashId(["gnews", i.link]);
-  const published = i.pubDate ? new Date(i.pubDate).toISOString() : null;
-  const srcName =
-    typeof i.source === "string"
-      ? i.source
-      : i.source?.["#text"] || null;
-
+export function normalizeGoogleNewsEntry(e: FeedEntry): NormalizedItem {
   return {
-    id,
-    source: "gnews" as const,
-    url: i.link,
-    title: i.title,
-    author: srcName,
-    published_at: published,
-    engagement: {},             // no counts in RSS
-    summary: null,              // could strip HTML from description if you want
-    raw: i,
+    id: hashId(["gnews", e.link]),
+    source: "gnews",
+    url: e.link,
+    title: cleanTitle(e.title, e.sourceName),
+    author: e.sourceName,
+    published_at: e.published,
+    engagement: {},
+    summary: summarize(e.summary),
+    raw: e,
   };
 }
+
+export const googleNews: SourceAdapter = {
+  key: "gnews",
+  displayName: "Google News",
+  async search({ topic, window, limit }, ctx) {
+    // `when:` narrows the search server-side; the worker still enforces the window.
+    const url = withQuery("https://news.google.com/rss/search", {
+      q: `${topic} when:${windowToDays(window)}d`,
+      hl: "en-US",
+      gl: "US",
+      ceid: "US:en",
+    });
+    const entries = parseFeed(await getText(ctx, url));
+    return entries.slice(0, limit).map(normalizeGoogleNewsEntry);
+  },
+};

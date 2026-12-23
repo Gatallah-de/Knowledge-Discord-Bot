@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   check:
-    name: Lint, typecheck, test, build
+    name: Lint, typecheck, unit tests, build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,28 +30,43 @@ jobs:
       - name: Audit production dependencies (high and above)
         run: npm audit --omit=dev --audit-level=high
 
+  integration:
+    name: Integration tests (Postgres + Redis via Testcontainers)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:integration
+
   docker-smoke:
     name: Docker image + compose smoke test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build and start the stack (no Discord token)
-        run: docker compose up -d --build
-      - name: Bot container runs migrations against compose Postgres
+      - name: Build the bot image
+        run: docker compose build bot
+      - name: Start Postgres + Redis
+        run: docker compose up -d --wait postgres redis
+      - name: Migrations run from the production image
         run: |
-          for i in $(seq 1 45); do
-            if docker compose logs bot 2>&1 | grep -q "\[db\] Migration completed"; then
-              echo "migration ok"; exit 0
-            fi
-            sleep 2
-          done
-          docker compose logs
-          exit 1
-      - name: Schema exists
+          docker compose run --rm --no-deps bot node dist/db/migrate.js
+          n=$(docker compose exec -T postgres psql -U postgres -d knowbot -Atc "select count(*) from schema_migrations")
+          test "$n" -ge 1
+      - name: Migrations are idempotent
+        run: docker compose run --rm --no-deps bot node dist/db/migrate.js
+      - name: Bot refuses to start without Discord credentials, with a clear message
         run: |
-          tables=$(docker compose exec -T postgres psql -U postgres -d knowbot -Atc \
-            "select count(*) from pg_tables where schemaname='public' and tablename in ('items','nodes','edges','failed_jobs')")
-          test "$tables" = "4"
+          set +e
+          out=$(docker compose run --rm --no-deps bot 2>&1)
+          code=$?
+          set -e
+          echo "$out" | tail -5
+          test "$code" -ne 0
+          echo "$out" | grep -q "Missing DISCORD_TOKEN and DISCORD_APP_ID"
       - name: Native canvas works in the runtime image
         run: docker compose run --rm --no-deps bot node -e "import('canvas').then(c => c.createCanvas(8,8).toBuffer('image/png'))"
       - if: always()

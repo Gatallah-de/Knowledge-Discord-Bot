@@ -1,6 +1,6 @@
--- ====================================================================
--- Knowledge-Bot DB Schema (idempotent, with fixes & upkeep triggers)
--- ====================================================================
+-- 0001: baseline schema (formerly schema.sql).
+-- Written idempotently so it also applies cleanly to databases created by the old
+-- "run schema.sql on every boot" startup, which have no schema_migrations table.
 
 -- =========================
 -- Helper: updated_at bump

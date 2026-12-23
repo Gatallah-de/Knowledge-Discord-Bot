@@ -1,0 +1,35 @@
+// src/core/topicMatch.ts
+// Word-boundary topic matching with a few aliases. Used where a source cannot search
+// server-side (feeds) or searches too loosely (HN matches URLs and comments).
+// M3 replaces this with embedding similarity.
+
+const TOPIC_ALIASES: Record<string, string[]> = {
+  ai: ["ai", "artificial intelligence", "machine learning", "ml", "neural network", "llm", "llms"],
+  react: ["react", "reactjs", "react.js"],
+  javascript: ["javascript", "js", "ecmascript", "node.js", "nodejs"],
+  typescript: ["typescript", "ts"],
+  kubernetes: ["kubernetes", "k8s"],
+  rust: ["rust", "rustlang"],
+  golang: ["golang", "go"],
+  postgres: ["postgres", "postgresql"],
+};
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export function topicTerms(topic: string): string[] {
+  const t = topic.trim().toLowerCase();
+  return TOPIC_ALIASES[t] ?? [t];
+}
+
+export function topicMatcher(topic: string): (text: string | null | undefined) => boolean {
+  // Unicode-aware word boundaries: the term must not touch a letter or digit on either side.
+  const rx = topicTerms(topic).map(
+    (a) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(a)}($|[^\\p{L}\\p{N}])`, "iu"),
+  );
+  return (text) => !!text && rx.some((r) => r.test(text));
+}
+
+/** Lowercase alphanumeric slug, as used by tag-based APIs (dev.to, Lobsters). */
+export function topicSlug(topic: string): string {
+  return topic.toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
