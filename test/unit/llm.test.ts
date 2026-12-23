@@ -36,3 +36,22 @@ describe("record/replay", () => {
     await expect(f("x", { method: "POST", body: '{"other":1}' })).rejects.toThrow(/No recorded Claude response/);
   });
 });
+
+describe("recordingFetch", () => {
+  it("records a new request once, and answers a recorded one from its recording", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { recordingFetch } = await import("../../src/llm/record.js");
+    const dir = mkdtempSync(join(tmpdir(), "kb-rec-"));
+    let real = 0;
+    const f = recordingFetch(dir, (async () => {
+      real++;
+      return new Response(JSON.stringify({ n: real }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch);
+    const init = { method: "POST", body: JSON.stringify({ model: "m", messages: [{ role: "user", content: "hi" }] }) };
+    expect(await (await f("https://api.example/v1/messages", init)).json()).toEqual({ n: 1 });
+    expect(await (await f("https://api.example/v1/messages", init)).json()).toEqual({ n: 1 });
+    expect(real).toBe(1);
+  });
+});

@@ -14,6 +14,7 @@ import { runMigrations } from "../src/db/migrate.js";
 import { analyzeContent } from "../src/llm/analyze.js";
 import { spentThisMonthUsd } from "../src/llm/client.js";
 import { evalInputs } from "../src/eval/dataset.js";
+import { runEval } from "../src/eval/run.js";
 import { summarizeStory } from "../src/llm/storySummary.js";
 import { answerQuestion } from "../src/llm/ask.js";
 import { ASK_OFF_TOPIC, ASK_QUESTION, ASK_SOURCES, STORY_ARTICLES, STORY_TOPIC } from "../test/scenarios.js";
@@ -35,6 +36,11 @@ for (const it of want("eval") ? evalItems : []) {
   const r = await analyzeContent(it.hash, it.input);
   n++;
   console.log(`${n}/${evalItems.length} ${it.id}: ${r.status}`);
+}
+// The place checks the evaluation makes (src/llm/places.ts); the analyses above are cached now.
+if (want("eval")) {
+  const r = await runEval({ embeddings: false });
+  console.log("eval relevance:", JSON.stringify(r.relevance.llm), "mistakes:", r.mistakes.llmRelevance.join(", "));
 }
 if (want("scenarios")) {
   console.log("story summary:", await summarizeStory(STORY_TOPIC, STORY_ARTICLES));

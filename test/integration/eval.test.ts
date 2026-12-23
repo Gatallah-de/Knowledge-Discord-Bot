@@ -22,8 +22,8 @@ afterAll(async () => {
 });
 
 describe("evaluation set", () => {
-  it("covers 48 labelled items", () => {
-    expect(result.items).toBe(48);
+  it("covers 51 labelled items", () => {
+    expect(result.items).toBe(51);
   });
 
   it("Claude extracts entities far better than the heuristic", () => {

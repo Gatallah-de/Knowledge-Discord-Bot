@@ -1,0 +1,80 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 60,
+    "thinking": {
+      "type": "disabled"
+    },
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "topic_is_region": {
+              "type": "boolean"
+            },
+            "place_inside": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "topic_is_region",
+            "place_inside"
+          ]
+        }
+      }
+    },
+    "system": [
+      {
+        "type": "text",
+        "text": "You answer two yes/no questions for a news digest bot that decides whether an item about a place belongs in a topic's digest.\n\nYou receive a topic (what a user asked a digest for) and a place named in a news item.\n\ntopic_is_region: true if the topic is a geographic area that exists today: a country, state, province, region, city or similar (\"germany\", \"bavaria\", \"texas\", \"the alps\"). False for anything else: technologies, companies, people, events, products, and words that are only sometimes places (\"react\", \"amazon\" the company, \"jordan\" the person).\n\nplace_inside: true only if topic_is_region is true and the place lies inside that area today: its cities, towns, states, districts, landmarks, rivers, airports, ports. False for places that merely share the name (\"New Germany, Minnesota\" is not in Germany), for former states (\"East Germany\", \"Prussia\"), for things named after the region that are not places, and for areas larger than or overlapping the topic (\"Europe\" is not inside Germany).\n\nReturn JSON: {\"topic_is_region\": boolean, \"place_inside\": boolean}.\n\nExample: topic \"germany\", place \"Saxony-Anhalt\" → {\"topic_is_region\":true,\"place_inside\":true}\nExample: topic \"germany\", place \"New Germany\" → {\"topic_is_region\":true,\"place_inside\":false}\nExample: topic \"kubernetes\", place \"Berlin\" → {\"topic_is_region\":false,\"place_inside\":false}",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "topic: germany\nplace: Port of Hamburg"
+      }
+    ]
+  },
+  "status": 200,
+  "response": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011CiKNAbceS2iMqS5Ph8Lod",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"topic_is_region\":true,\"place_inside\":true}"
+      }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+      "input_tokens": 22,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 693,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "output_tokens": 20,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "service_tier": "standard",
+      "inference_geo": "global",
+      "speed": "standard"
+    },
+    "diagnostics": null
+  }
+}
