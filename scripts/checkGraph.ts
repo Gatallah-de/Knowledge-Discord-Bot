@@ -10,8 +10,8 @@ async function run(topicRaw: string) {
     `SELECT id, title, jsonb_array_length(entities) AS ents
      FROM items
      WHERE EXISTS (
-       SELECT 1 FROM unnest(topics) t(topic)
-       WHERE lower(t.topic)=lower($1)
+       SELECT 1 FROM item_topics t
+       WHERE t.item_id = items.id AND t.topic = lower($1)
      )
      ORDER BY published_at DESC NULLS LAST
      LIMIT 10`,

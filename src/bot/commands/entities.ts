@@ -4,6 +4,7 @@ import {
   AttachmentBuilder,
 } from "discord.js";
 import { pool } from "../../db/pg.js";
+import { normalizeTopic } from "../../core/topicMatch.js";
 
 export const data = new SlashCommandBuilder()
   .setName("entities")
@@ -24,15 +25,17 @@ function chunkString(s: string, max = 1900): string[] {
 export async function execute(i: ChatInputCommandInteraction) {
   await i.deferReply({ ephemeral: true });
 
-  const topic = i.options.getString("topic", true).trim().toLowerCase();
+  const topic = normalizeTopic(i.options.getString("topic", true));
   const limit = i.options.getInteger("limit") ?? 5;
 
   const { rows } = await pool.query(
     `
-    SELECT id, title, url, published_at, source, entities, topics
-    FROM items
-    WHERE $1 = ANY(topics) AND duplicate_of IS NULL
-    ORDER BY published_at DESC NULLS LAST, id DESC
+    SELECT i.id, i.title, i.url, i.published_at, i.source, i.entities,
+           (SELECT array_agg(t.topic ORDER BY t.topic) FROM item_topics t WHERE t.item_id = i.id) AS topics
+    FROM items i
+    WHERE EXISTS (SELECT 1 FROM item_topics t WHERE t.item_id = i.id AND t.topic = $1)
+      AND i.duplicate_of IS NULL
+    ORDER BY i.published_at DESC NULLS LAST, i.id DESC
     LIMIT $2
     `,
     [topic, limit],

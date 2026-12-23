@@ -12,7 +12,7 @@ import { closeQueueEvents, closeQueues, closeRedis, DEFAULT_JOB_OPTS, getQueue, 
 import { JOBS, jobKey } from "../../src/queue/jobs.js";
 import { publishIngest } from "../../src/queue/publish.js";
 import { listDigestSchedules, scheduleDigest, unscheduleDigest } from "../../src/queue/schedule.js";
-import { startIngestWorker, type IngestResult } from "../../src/workers/ingestWorker.js";
+import { runIngest, startIngestWorker, type IngestResult } from "../../src/workers/ingestWorker.js";
 import { startEnrichWorker } from "../../src/workers/enrichWorker.js";
 import { startGraphWorker } from "../../src/workers/graphWorker.js";
 import { startDigestPosterWorker } from "../../src/workers/digestPosterWorker.js";
@@ -49,11 +49,34 @@ const sameStory = (source: string, query: string): SourceAdapter => ({
   },
 });
 
+// Returns the same item whatever the topic; its title can be changed between runs.
+let fixedTitle = "Fixed item";
+const fixedItem: SourceAdapter = {
+  key: "fixed",
+  displayName: "fixed",
+  async search(): Promise<NormalizedItem[]> {
+    return [
+      {
+        id: "fixed-1",
+        source: "fixed",
+        url: "https://fixed.example/1",
+        title: fixedTitle,
+        author: null,
+        published_at: new Date(FIXTURE_NOW.getTime() - 3_600_000).toISOString(),
+        engagement: {},
+        summary: null,
+        raw: {},
+      },
+    ];
+  },
+};
+
 const sources = new Map<string, SourceAdapter>([
   ["hn", hn],
   ["devto", devto],
   ["fake_a", sameStory("fake_a", "utm_source=newsletter")],
   ["fake_b", sameStory("fake_b", "fbclid=abc")],
+  ["fixed", fixedItem],
 ]);
 
 let workers: Worker[] = [];
@@ -119,7 +142,8 @@ describe("ingest → enrich → graph", () => {
 
   it("stores enriched, scored items tagged with the topic", async () => {
     const { rows } = await pool.query(
-      `SELECT source, topics, canonical_hash, score FROM items WHERE 'rust' = ANY(topics) ORDER BY source`,
+      `SELECT i.source, i.canonical_hash, i.score FROM items i JOIN item_topics t ON t.item_id = i.id
+       WHERE t.topic = 'rust' ORDER BY i.source`,
     );
     expect(rows).toHaveLength(6);
     for (const r of rows) {
@@ -158,6 +182,37 @@ describe("ingest → enrich → graph", () => {
       `SELECT source, duplicate_of FROM items WHERE source IN ('fake_a', 'fake_b') ORDER BY source`,
     );
     expect(rows.filter((r) => r.duplicate_of !== null)).toHaveLength(1);
+  });
+});
+
+describe("re-ingesting an item", () => {
+  const deps = { sources, context: () => ctx, enabled: () => [...sources.keys()] };
+  const run = (topic: string) => runIngest({ topic, sources: ["fixed"], window: "7d" }, deps);
+  const enrichedHash = async () =>
+    (await pool.query("SELECT enriched_hash FROM items WHERE id = 'fixed-1'")).rows[0]?.enriched_hash;
+
+  it("accumulates topics instead of overwriting them", async () => {
+    await run("Alpha");
+    await run("  beta ");
+    await waitForIdle([JOBS.ENRICH, JOBS.BUILD_GRAPH]);
+    const { rows } = await pool.query("SELECT topic FROM item_topics WHERE item_id = 'fixed-1' ORDER BY 1");
+    expect(rows.map((r) => r.topic)).toEqual(["alpha", "beta"]);
+  });
+
+  it("keeps enrichment and skips re-analysis when the content is unchanged", async () => {
+    const before = await enrichedHash();
+    expect(before).toBeTruthy();
+    const r = await run("alpha");
+    expect(r.counts.fixed).toMatchObject({ kept: 1, queuedEnrich: 0 });
+    const { rows } = await pool.query("SELECT canonical_hash FROM items WHERE id = 'fixed-1'");
+    expect(rows[0].canonical_hash).toMatch(/^[0-9a-f]{40}$/); // not wiped by the upsert
+    expect(await enrichedHash()).toBe(before);
+  });
+
+  it("queues enrichment again when the content changed", async () => {
+    fixedTitle = "Fixed item, edited";
+    const r = await run("alpha");
+    expect(r.counts.fixed).toMatchObject({ kept: 1, queuedEnrich: 1 });
   });
 });
 

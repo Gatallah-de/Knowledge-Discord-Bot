@@ -3,9 +3,9 @@ import { makeWorker, getQueue, DEFAULT_JOB_OPTS } from "../queue/client.js";
 import { JOBS, jobKey, type IngestJob } from "../queue/jobs.js";
 import { log } from "../util/logger.js";
 
-import { upsertItem, type Item } from "../db/items.js";
+import { attachTopic, upsertSourceItem } from "../db/items.js";
 import { rescoreItemById } from "../core/scoring.js";
-import { extractEntities } from "../core/entities.js";
+import { normalizeTopic } from "../core/topicMatch.js";
 
 import {
   SOURCES,
@@ -19,7 +19,8 @@ import {
 
 const PER_SOURCE_LIMIT = 50;
 
-export type SourceCounts = { fetched: number; kept: number; outsideWindow: number; error?: string };
+/** kept: stored for the topic; queuedEnrich: of those, new or changed and sent for enrichment. */
+export type SourceCounts = { fetched: number; kept: number; outsideWindow: number; queuedEnrich: number; error?: string };
 export type IngestResult = { topic: string; counts: Record<string, SourceCounts>; durationMs: number };
 
 export type IngestDeps = {
@@ -35,21 +36,18 @@ function isWithinWindow(item: NormalizedItem, days: number, now: Date): boolean 
   return ageMs <= days * 86_400_000 && ageMs >= -3_600_000;
 }
 
-async function persistAndQueue(n: NormalizedItem, topicLc: string): Promise<void> {
-  const entities = extractEntities([n.title, n.summary].filter(Boolean).join(" — "));
-  const item: Item = {
-    ...n,
-    raw: (n.raw ?? {}) as Record<string, unknown>,
-    topics: [topicLc],
-    entities,
-  };
-  await upsertItem(item);
+/** Store the item, link it to the topic, and queue enrichment only if its content changed. */
+async function persistAndQueue(n: NormalizedItem, topic: string): Promise<boolean> {
+  const { needsEnrich } = await upsertSourceItem(n);
+  await attachTopic(n.id, topic);
   await rescoreItemById(n.id);
+  if (!needsEnrich) return false;
   await getQueue(JOBS.ENRICH).add(
     JOBS.ENRICH,
     { itemId: n.id },
     { ...DEFAULT_JOB_OPTS, jobId: jobKey("enrich", n.id) },
   );
+  return true;
 }
 
 /** Ingest one topic from the requested (and enabled) sources. */
@@ -58,8 +56,7 @@ export async function runIngest(job: IngestJob, deps: IngestDeps = {}): Promise<
   const enabled = new Set(deps.enabled?.() ?? enabledSources());
   const ctx = { warn: (msg: string, detail?: Record<string, unknown>) => log.warn(detail, msg), ...(deps.context ?? defaultContext)() };
 
-  const topic = job.topic.trim();
-  const topicLc = topic.toLowerCase();
+  const topic = normalizeTopic(job.topic);
   const days = windowToDays(job.window);
   const keys = [...new Set(job.sources.map((s) => s.toLowerCase()))].filter((k) => enabled.has(k) && sources.has(k));
 
@@ -68,7 +65,7 @@ export async function runIngest(job: IngestJob, deps: IngestDeps = {}): Promise<
   log.info({ topic, sources: keys, window: job.window }, "ingest:start");
 
   for (const key of keys) {
-    const c: SourceCounts = (counts[key] = { fetched: 0, kept: 0, outsideWindow: 0 });
+    const c: SourceCounts = (counts[key] = { fetched: 0, kept: 0, outsideWindow: 0, queuedEnrich: 0 });
     try {
       const items = await sources.get(key)!.search({ topic, window: job.window, limit: PER_SOURCE_LIMIT }, ctx);
       c.fetched = items.length;
@@ -78,7 +75,7 @@ export async function runIngest(job: IngestJob, deps: IngestDeps = {}): Promise<
           c.outsideWindow++;
           continue;
         }
-        await persistAndQueue(it, topicLc);
+        if (await persistAndQueue(it, topic)) c.queuedEnrich++;
         c.kept++;
       }
     } catch (err) {

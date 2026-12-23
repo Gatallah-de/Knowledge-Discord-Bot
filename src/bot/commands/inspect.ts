@@ -20,7 +20,11 @@ export const data = new SlashCommandBuilder()
 export async function execute(i: ChatInputCommandInteraction) {
   const id = i.options.getString("id", true).trim();
 
-  const { rows } = await pool.query(`SELECT * FROM items WHERE id = $1 LIMIT 1`, [id]);
+  const { rows } = await pool.query(
+    `SELECT i.*, (SELECT array_agg(t.topic ORDER BY t.topic) FROM item_topics t WHERE t.item_id = i.id) AS topics
+     FROM items i WHERE i.id = $1`,
+    [id],
+  );
   if (!rows.length) {
     await i.reply({
       content: `Item \`${id}\` not found.`,
