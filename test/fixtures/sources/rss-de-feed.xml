@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic, in the shape of tagesschau.de's RSS 2.0 feed (checked 2026-12-23). -->
+<rss version="2.0">
+  <channel>
+    <title>tagesschau.de - Die Nachrichten der ARD</title>
+    <link>https://www.tagesschau.de</link>
+    <item>
+      <title>Bundestag beschließt den Haushalt für 2027</title>
+      <link>https://news.example.de/inland/haushalt-2027-100.html</link>
+      <description>Nach einer langen Debatte hat der Bundestag den Bundeshaushalt verabschiedet. Deutschland plant höhere Ausgaben für Verteidigung.</description>
+      <pubDate>Wed, 23 Dec 2026 18:00:00 +0100</pubDate>
+      <guid>https://news.example.de/inland/haushalt-2027-100.html</guid>
+    </item>
+    <item>
+      <title>Starkregen in Südamerika</title>
+      <link>https://news.example.de/ausland/suedamerika-regen-100.html</link>
+      <description>Überflutungen in Brasilien und Argentinien.</description>
+      <pubDate>Wed, 23 Dec 2026 17:00:00 +0100</pubDate>
+      <guid>https://news.example.de/ausland/suedamerika-regen-100.html</guid>
+    </item>
+  </channel>
+</rss>

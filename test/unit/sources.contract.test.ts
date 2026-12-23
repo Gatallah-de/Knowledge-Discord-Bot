@@ -192,6 +192,40 @@ describe("rss", () => {
     const { ctx } = testContext([{ match: "https://", status: 503 }]);
     await expect(createRssAdapter(feeds).search(params, ctx)).rejects.toBeInstanceOf(AllFeedsFailedError);
   });
+
+  describe("by topic type", () => {
+    const typed = [
+      ...feeds, // no types: tech
+      { name: "Tagesschau", url: "https://de.example/rss.xml", types: ["news"], lang: "de" },
+      { name: "BBC Arabic", url: "https://ar.example/rss.xml", types: ["news"], lang: "ar" },
+    ];
+    const typedRoutes = [
+      ...routes,
+      { match: "https://de.example/rss.xml", file: "rss-de-feed.xml" },
+      { match: "https://ar.example/rss.xml", file: "rss-ar-feed.xml" },
+    ];
+    const germany = { ...params, topic: "germany", type: "news", aliases: ["deutschland", "ألمانيا"] };
+
+    it("reads only the feeds for the topic's type", async () => {
+      const { ctx, requests } = testContext(typedRoutes);
+      await createRssAdapter(typed).search(germany, ctx);
+      expect(requests.map((r) => new URL(r.url).host).sort()).toEqual(["ar.example", "de.example"]);
+      const tech = testContext(typedRoutes);
+      await createRssAdapter(typed).search({ ...params, topic: "git" }, tech.ctx);
+      expect(tech.requests.map((r) => new URL(r.url).host).sort()).toEqual(["blog.example", "gh.example"]);
+      expect(await createRssAdapter(typed).search({ ...params, type: "gaming" }, ctx)).toEqual([]);
+    });
+
+    it("matches the topic's German and Arabic names, Arabic with attached prefixes", async () => {
+      const { ctx } = testContext(typedRoutes);
+      const items = await createRssAdapter(typed).search(germany, ctx);
+      expect(items.map((i) => i.title)).toEqual([
+        "Bundestag beschließt den Haushalt für 2027", // "Deutschland" in the text
+        "المستشار الألماني يزور القاهرة لبحث التعاون الاقتصادي", // "لألمانيا": to Germany
+      ]);
+      expect(items.map((i) => (i.raw as { lang?: string }).lang)).toEqual(["de", "ar"]);
+    });
+  });
 });
 
 describe("http errors", () => {

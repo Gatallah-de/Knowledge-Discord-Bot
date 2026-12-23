@@ -37,3 +37,14 @@ describe("aliases", () => {
     expect(topicMatcher("wasm")("WebAssembly GC ships")).toBe(true);
   });
 });
+
+describe("other names", () => {
+  it("matches given aliases with word boundaries, and Arabic ones inside a word", () => {
+    const germany = topicMatcher("germany", ["deutschland", "ألمانيا"]);
+    expect(germany("Deutschland plant höhere Ausgaben")).toBe(true);
+    expect(germany("Deutschlandticket wird teurer")).toBe(false);
+    expect(germany("العلاقات بين مصر ولألمانيا")).toBe(true);
+    expect(germany("Germany's budget")).toBe(true);
+    expect(germany("أمطار غزيرة في المغرب")).toBe(false);
+  });
+});

@@ -24,11 +24,19 @@ export function topicTerms(topic: string): string[] {
   return TOPIC_ALIASES[t] ?? [t];
 }
 
-export function topicMatcher(topic: string): (text: string | null | undefined) => boolean {
+/** Arabic script: words take attached prefixes ("لألمانيا", to Germany), so no word boundaries. */
+const ARABIC = /\p{Script=Arabic}/u;
+
+function termRegExp(term: string): RegExp {
+  if (ARABIC.test(term)) return new RegExp(escapeRegExp(term), "u");
   // Unicode-aware word boundaries: the term must not touch a letter or digit on either side.
-  const rx = topicTerms(topic).map(
-    (a) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(a)}($|[^\\p{L}\\p{N}])`, "iu"),
-  );
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(term)}($|[^\\p{L}\\p{N}])`, "iu");
+}
+
+/** Matches text mentioning the topic, its built-in aliases, or the other names given. */
+export function topicMatcher(topic: string, aliases: string[] = []): (text: string | null | undefined) => boolean {
+  const terms = new Set([...topicTerms(topic), ...aliases.map((a) => a.trim().toLowerCase()).filter(Boolean)]);
+  const rx = [...terms].map(termRegExp);
   return (text) => !!text && rx.some((r) => r.test(text));
 }
 

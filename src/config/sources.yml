@@ -11,13 +11,17 @@ enabled:
 # classified once (tech, news, gaming, science, other); /digest and /follow can override it.
 types:
   tech: [hn, github, lobsters, devto, rss]
-  news: [gnews]
-  gaming: [gnews]
-  science: [gnews]
+  news: [gnews, rss]
+  gaming: [gnews, rss]
+  science: [gnews, rss]
   other: [gnews, hn]
 
-# Generic RSS/Atom feeds for the `rss` source. Entries are kept when their title or
-# summary mentions the topic.
+# RSS/Atom feeds for the `rss` source. A search reads the feeds for the topic's type
+# (types, default [tech]) and keeps entries whose title or summary mentions the topic or one of
+# its other names (German and Arabic ones included). lang (default en): for any other language
+# Claude is asked to summarize in English.
+# Each feed was checked with one request on 2026-12-23; Deutsche Welle (rss.dw.com/rdf/…) was
+# left out: it serves RSS 1.0 (RDF), which the feed parser doesn't read.
 rss:
   feeds:
     - name: GitHub Blog
@@ -32,6 +36,42 @@ rss:
       url: https://kubernetes.io/feed.xml
     - name: Mozilla Hacks
       url: https://hacks.mozilla.org/feed/
+    # news
+    - name: Tagesschau
+      url: https://www.tagesschau.de/index~rss2.xml
+      types: [news]
+      lang: de
+    - name: BBC News
+      url: https://feeds.bbci.co.uk/news/world/rss.xml
+      types: [news]
+    - name: BBC Arabic
+      url: https://feeds.bbci.co.uk/arabic/rss.xml
+      types: [news]
+      lang: ar
+    - name: Al Jazeera Arabic
+      url: https://www.aljazeera.net/aljazeerarss/a7c186be-1baa-4bd4-9d80-a84db769f779/73d0e1b4-532f-45ef-b135-bfdff8b8cab9
+      types: [news]
+      lang: ar
+    # gaming
+    - name: Eurogamer
+      url: https://www.eurogamer.net/feed
+      types: [gaming]
+    - name: PC Gamer
+      url: https://www.pcgamer.com/rss/
+      types: [gaming]
+    - name: Rock Paper Shotgun
+      url: https://www.rockpapershotgun.com/feed
+      types: [gaming]
+    # science/space
+    - name: Quanta Magazine
+      url: https://www.quantamagazine.org/feed/
+      types: [science]
+    - name: NASA
+      url: https://www.nasa.gov/feed/
+      types: [science]
+    - name: ScienceDaily
+      url: https://www.sciencedaily.com/rss/all.xml
+      types: [science]
 
 # Weights used in the scoring formula (normalized to sum to 1)
 weights:

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { costUsd, maxCostUsd } from "../../src/llm/pricing.js";
 import { replayFetch, requestHash } from "../../src/llm/record.js";
+import { userMessage } from "../../src/llm/analyze.js";
 
 describe("pricing (Haiku 5.5: $0.10 in, $0.50 out, cache write 1.25x, read 0.1x per MTok)", () => {
   it("prices every token class", () => {
@@ -53,5 +54,21 @@ describe("recordingFetch", () => {
     expect(await (await f("https://api.example/v1/messages", init)).json()).toEqual({ n: 1 });
     expect(await (await f("https://api.example/v1/messages", init)).json()).toEqual({ n: 1 });
     expect(real).toBe(1);
+  });
+});
+
+describe("analysis request", () => {
+  const item = { source: "rss", title: "Bundestag beschließt den Haushalt", url: "https://news.example.de/a", summary: "Deutschland plant…" };
+
+  it("sends English items exactly as before, so their cached analyses still apply", () => {
+    expect(userMessage(item)).toBe(
+      "source: rss\ntitle: Bundestag beschließt den Haushalt\nurl: https://news.example.de/a\ntext: Deutschland plant…",
+    );
+    expect(userMessage({ ...item, lang: "en" })).toBe(userMessage(item));
+  });
+
+  it("asks for an English summary and English entity names for other languages", () => {
+    expect(userMessage({ ...item, lang: "de" })).toMatch(/\nnote: the item is in German; write the summary in English and give entities their usual English names\.$/);
+    expect(userMessage({ ...item, lang: "ar" })).toContain("the item is in Arabic");
   });
 });

@@ -8,6 +8,7 @@ import { attachTopic, upsertSourceItem } from "../db/items.js";
 import { rescoreItemById } from "../core/scoring.js";
 import { normalizeTopic } from "../core/topicMatch.js";
 import { scoreItemTopics } from "../embed/relevance.js";
+import { resolveTopic } from "../core/topicType.js";
 
 import {
   SOURCES,
@@ -62,6 +63,7 @@ export async function runIngest(job: IngestJob, deps: IngestDeps = {}): Promise<
   const days = windowToDays(job.window);
   const keys = [...new Set(job.sources.map((s) => s.toLowerCase()))].filter((k) => enabled.has(k) && sources.has(k));
 
+  const info = await resolveTopic(topic);
   const started = Date.now();
   const counts: Record<string, SourceCounts> = {};
   log.info({ topic, sources: keys, window: job.window }, "ingest:start");
@@ -69,7 +71,8 @@ export async function runIngest(job: IngestJob, deps: IngestDeps = {}): Promise<
   for (const key of keys) {
     const c: SourceCounts = (counts[key] = { fetched: 0, kept: 0, outsideWindow: 0, queuedEnrich: 0 });
     try {
-      const items = await sources.get(key)!.search({ topic, window: job.window, limit: PER_SOURCE_LIMIT }, ctx);
+      const params = { topic, window: job.window, limit: PER_SOURCE_LIMIT, type: info.type, aliases: info.aliases };
+      const items = await sources.get(key)!.search(params, ctx);
       c.fetched = items.length;
       const now = ctx.now();
       for (const it of items) {
