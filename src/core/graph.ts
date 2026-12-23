@@ -98,21 +98,21 @@ export async function buildTopicGraph(
       [tid, topic],
     );
 
-    // The topic's stories in the window, and the entities they mention.
+    // The topic's stories in the window (minus those judged off-topic), and the entities they mention.
     await c.query(
       `CREATE TEMP TABLE g_mentions ON COMMIT DROP AS
        SELECT ie.entity_id, count(*)::float8 AS weight, max(i.published_at) AS last_seen
        FROM item_topics t
        JOIN items i ON i.id = t.item_id AND i.duplicate_of IS NULL AND i.published_at >= $2
        JOIN item_entities ie ON ie.item_id = i.id
-       WHERE t.topic = $1
+       WHERE t.topic = $1 AND t.relevant IS NOT FALSE
        GROUP BY ie.entity_id`,
       [topic, since],
     );
     const stories = await c.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM item_topics t
        JOIN items i ON i.id = t.item_id AND i.duplicate_of IS NULL AND i.published_at >= $2
-       WHERE t.topic = $1`,
+       WHERE t.topic = $1 AND t.relevant IS NOT FALSE`,
       [topic, since],
     );
 
