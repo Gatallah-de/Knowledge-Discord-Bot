@@ -1,0 +1,125 @@
+# Deploying on a Linux host
+
+The bot runs as its own Docker Compose project (`knowledge-bot`): its own network, volumes and container names, so
+it sits beside other stacks such as Curio without touching them. It publishes no public ports. Postgres and Redis
+are bound to `127.0.0.1` on `55432` and `56379` for local tools only; Discord bots make outbound connections only.
+
+| Service | What it does | Data |
+|---|---|---|
+| `postgres` | Postgres 16 | volume `knowledge-bot_pgdata` |
+| `redis` | Queues, job schedulers (`/schedule`, rescoring) | volume `knowledge-bot_redisdata` (append-only file) |
+| `bot` | Discord bot and all workers; applies migrations on start | logs in volume `knowledge-bot_botlogs` |
+| `backup` | Daily `pg_dump`, kept for 14 days | host directory `./backups` |
+
+Every service has `restart: unless-stopped`: they come back after a crash or a reboot, as long as the Docker
+service starts on boot (`systemctl is-enabled docker`).
+
+## 1. Create the Discord application
+
+In the [Discord Developer Portal](https://discord.com/developers/applications):
+
+1. **New Application**, or open the existing one. On **General Information**, copy the **Application ID**: that's
+   `DISCORD_APP_ID`.
+2. **Bot** tab:
+   - **Reset Token**, then copy it: that's `DISCORD_TOKEN`. It's shown once; treat it like a password.
+   - Turn **Public Bot** off if only you should be able to add it.
+   - **Privileged Gateway Intents:** leave all three off. The bot only uses the `Guilds` intent.
+3. **Installation** tab (or **OAuth2 → URL Generator**):
+   - Scopes: `bot` and `applications.commands`.
+   - Bot permissions: View Channels, Send Messages, Embed Links, Attach Files.
+   - Open the generated URL and add the bot to your server.
+4. In Discord, turn on **User Settings → Advanced → Developer Mode**. Then:
+   - Right-click your server → **Copy Server ID**: that's `DEV_GUILD_ID`. Commands registered to one server appear
+     at once; without it they register globally, which can take up to an hour.
+   - Optional: right-click a role → **Copy Role ID** for `ADMIN_ROLE_IDS` (who may use `/schedule`).
+5. For `/schedule`: open the channel's **Edit Channel → Integrations → Webhooks → New Webhook** and copy its URL into
+   `DIGEST_WEBHOOK_URL`. Scheduled digests are posted there.
+
+## 2. Install
+
+```bash
+git clone https://github.com/Gatallah-de/Knowledge-Discord-Bot.git ~/knowledge-bot
+cd ~/knowledge-bot
+cp .env.example .env && chmod 600 .env
+mkdir -p backups        # create it as your user, so the backup service can write to it
+```
+
+Edit `.env`:
+
+| Variable | Value |
+|---|---|
+| `DISCORD_TOKEN` | the bot token from step 1 |
+| `DISCORD_APP_ID` | the Application ID |
+| `DEV_GUILD_ID` | your server ID |
+| `POSTGRES_PASSWORD` | a long random value: `openssl rand -hex 24`. Only takes effect when the database volume is first created |
+| `KB_BACKUP_UID`, `KB_BACKUP_GID` | the output of `id -u` and `id -g`, so dumps belong to you |
+| `ADMIN_ROLE_IDS` | optional, comma-separated role IDs allowed to use `/schedule` |
+| `DIGEST_WEBHOOK_URL` | optional, the webhook from step 1.5 |
+| `GITHUB_TOKEN` | optional: a fine-grained token with no permissions. It raises GitHub search from 10 to 30 requests a minute |
+
+Leave `PG_URL`, `REDIS_URL`, `NODE_ENV` and `LOG_DIR` as they are: Compose sets them for the bot container. Everything else has
+working defaults (see the comments in `.env.example`).
+
+## 3. Start
+
+```bash
+docker compose up -d --build
+docker compose ps                 # all four services "running" (postgres/redis "healthy")
+docker compose logs -f bot        # "migrations complete", "[commands] Registered 6 command(s)", "bot ready"
+```
+
+Then try `/sources` and `/digest topic:rust` in your server.
+
+## Day to day
+
+**Update to the latest version**
+
+```bash
+cd ~/knowledge-bot && git pull && docker compose up -d --build
+```
+
+Migrations run automatically when the bot starts.
+
+**Logs.** `docker compose logs bot` shows recent output (Docker keeps 3 × 10 MB). The full history is in the log
+volume, one file a day for 14 days (`LOG_KEEP_FILES`):
+
+```bash
+docker compose exec bot ls /var/log/knowledge-bot
+docker compose exec bot sh -c 'tail -f /var/log/knowledge-bot/bot.*.log'
+```
+
+**Backups.** The `backup` service dumps the database every day at 03:00 UTC (`KB_BACKUP_HOUR`) into `./backups`, and
+deletes dumps older than 14 days (`KB_BACKUP_KEEP_DAYS`). It also makes one when it starts if the newest dump is more
+than a day old. Each dump is checked with `pg_restore --list` before it's kept.
+
+```bash
+ls -lh backups/                                     # the dumps
+docker compose run --rm backup --once               # a backup right now
+docker compose logs backup                          # what it did
+```
+
+Copy `backups/` somewhere off the laptop from time to time (another disk, a NAS). A backup on the same disk doesn't
+survive the disk.
+
+**Restore** (replaces the current data):
+
+```bash
+docker compose stop bot
+docker compose exec -T postgres pg_restore -U postgres -d knowbot --clean --if-exists --no-owner \
+  < backups/knowbot-YYYYMMDD-HHMMSS.dump
+docker compose start bot
+```
+
+**Stop or remove**
+
+```bash
+docker compose down          # stop; keeps all data
+docker compose down -v       # stop and DELETE the database, Redis and log volumes (backups/ stays)
+```
+
+## Running on a laptop
+
+- If the lid closes and the laptop sleeps, the bot goes offline until it wakes. To keep it running with the lid
+  closed, set `HandleLidSwitch=ignore` (and `HandleLidSwitchExternalPower=ignore`) in `/etc/systemd/logind.conf`,
+  then run `sudo systemctl restart systemd-logind`.
+- `/schedule` times are server time (UTC in the container).

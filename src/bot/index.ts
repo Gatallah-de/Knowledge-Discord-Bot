@@ -18,7 +18,7 @@ import { closeQueueEvents, closeQueues, closeRedis } from "../queue/client.js";
 import { startWorkers, stopWorkers } from "../workers/index.js";
 import { syncMaintenanceSchedules } from "../workers/maintenanceWorker.js";
 import { registerCommands, handlers } from "./commands/register.js";
-import { log } from "../util/logger.js";
+import { flushLogs, log } from "../util/logger.js";
 
 // Digest helpers
 import { renderDigestEmbed } from "./commands/digest.js";
@@ -243,6 +243,7 @@ async function main() {
       await closeRedis();
     });
     await step("postgres", closePool);
+    await flushLogs();
     process.exit(0);
   };
   process.on("SIGINT", () => shutdown("SIGINT"));
@@ -264,5 +265,6 @@ main().catch((err) => {
   log.fatal({ err }, err?.name === "ConfigError" ? err.message : "fatal");
   closePool()
     .catch(() => undefined)
+    .then(flushLogs)
     .finally(() => process.exit(1));
 });

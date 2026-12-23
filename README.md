@@ -86,6 +86,9 @@ stacks. Postgres and Redis are published on **127.0.0.1 only**, on ports `55432`
 avoid clashing with a local Postgres or Redis. Override them with `KB_PG_PORT` and `KB_REDIS_PORT` in `.env`.
 The `bot` container needs no published ports (Discord bots only make outbound connections).
 
+**Deploying on a server or laptop:** see [docs/DEPLOY.md](docs/DEPLOY.md): Discord application setup, `.env`,
+restart policies, the log volume, daily database backups and restores.
+
 ## Configuration
 
 All variables are documented in [`.env.example`](.env.example) and validated at startup (a test keeps the two in
