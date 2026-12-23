@@ -11,6 +11,7 @@ import * as graph from "./graph.js";
 import * as entities from "./entities.js";
 import * as ask from "./ask.js";
 import * as followCmd from "./follow.js";
+import * as status from "./status.js";
 
 import type { SlashCommandModule } from "./_types.js";
 
@@ -23,6 +24,7 @@ const modules: Record<string, SlashCommandModule> = {
   entities,
   ask,
   follow: followCmd,
+  status,
 };
 
 type SlashJSON = ReturnType<SlashCommandBuilder["toJSON"]>;
