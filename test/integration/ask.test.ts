@@ -39,6 +39,12 @@ describe("retrieve", () => {
     expect(r.map((s) => s.id)).toEqual(ASK_SOURCES.map((s) => s.id));
   });
 
+  it("skips stories judged off-topic everywhere they were found", async () => {
+    await attachTopic("ask-rust", "react");
+    await pool.query("UPDATE item_topics SET relevant = false WHERE item_id = 'ask-rust'");
+    expect((await retrieve(ASK_QUESTION, { sinceDays: null })).map((s) => s.id)).not.toContain("ask-rust");
+  });
+
   it("can be limited to a topic and to recent stories", async () => {
     expect((await retrieve(ASK_QUESTION, { topic: "kubernetes", sinceDays: null })).map((s) => s.id)).toEqual(["ask-k8s"]);
     await pool.query(
