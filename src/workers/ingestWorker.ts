@@ -8,7 +8,8 @@ import { attachTopic, upsertSourceItem } from "../db/items.js";
 import { rescoreItemById } from "../core/scoring.js";
 import { normalizeTopic } from "../core/topicMatch.js";
 import { scoreItemTopics } from "../embed/relevance.js";
-import { resolveTopic } from "../core/topicType.js";
+import { resolveTopic, sourcesForType } from "../core/topicType.js";
+import { recordFetch } from "../core/topicFetches.js";
 
 import {
   SOURCES,
@@ -87,6 +88,13 @@ export async function runIngest(job: IngestJob, deps: IngestDeps = {}): Promise<
       c.error = (err as Error)?.message ?? String(err);
       log.error({ source: key, err }, "ingest:source:error");
     }
+  }
+
+  // A fetch with all of the type's sources, at least one of which answered, makes the topic
+  // fresh: /digest then serves it from stored items (src/core/topicFetches.ts).
+  const complete = sourcesForType(info.type).every((k) => keys.includes(k) || !enabled.has(k) || !sources.has(k));
+  if (complete && keys.some((k) => !counts[k].error)) {
+    await recordFetch(topic, job.window).catch((err) => log.warn({ err, topic }, "ingest:record_fetch_failed"));
   }
 
   // Kick the graph builder once per ingest run for this topic.

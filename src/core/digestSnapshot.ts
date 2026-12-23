@@ -8,7 +8,15 @@ import type { Story } from "./stories.js";
 /** Long enough to cover a daily post being paged the next week. */
 export const SNAPSHOT_KEEP_DAYS = 30;
 
-export type SnapshotQuery = { topic: string; sources: string[]; window: WindowOpt; title?: string | null; topicType?: string | null };
+export type SnapshotQuery = {
+  topic: string;
+  sources: string[];
+  window: WindowOpt;
+  title?: string | null;
+  topicType?: string | null;
+  /** When the topic was last fetched with its type's sources (src/core/topicFetches.ts). */
+  fetchedAt?: Date | null;
+};
 /** unchecked: when the snapshot was taken, Claude hadn't judged whether the story is on-topic. */
 export type SnapshotStory = { ids: string[]; unchecked?: boolean };
 export type Snapshot = SnapshotQuery & { id: string; stories: SnapshotStory[]; createdAt: Date };
@@ -20,9 +28,9 @@ export async function saveSnapshot(q: SnapshotQuery, stories: Story[], unchecked
     return ids.some((i) => unchecked.has(i)) ? { ids, unchecked: true } : { ids };
   });
   const { rows: r } = await pool.query<{ created_at: Date }>(
-    `INSERT INTO digest_snapshots (id, topic, sources, time_window, title, stories, topic_type)
-     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING created_at`,
-    [id, q.topic, q.sources, q.window, q.title ?? null, JSON.stringify(rows), q.topicType ?? null],
+    `INSERT INTO digest_snapshots (id, topic, sources, time_window, title, stories, topic_type, fetched_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING created_at`,
+    [id, q.topic, q.sources, q.window, q.title ?? null, JSON.stringify(rows), q.topicType ?? null, q.fetchedAt ?? null],
   );
   return { ...q, id, stories: rows, createdAt: r[0].created_at };
 }
@@ -36,7 +44,8 @@ export async function getSnapshot(id: string): Promise<Snapshot | null> {
     stories: SnapshotStory[];
     created_at: Date;
     topic_type: string | null;
-  }>("SELECT topic, sources, time_window, title, stories, created_at, topic_type FROM digest_snapshots WHERE id = $1", [id]);
+    fetched_at: Date | null;
+  }>("SELECT topic, sources, time_window, title, stories, created_at, topic_type, fetched_at FROM digest_snapshots WHERE id = $1", [id]);
   const r = rows[0];
   if (!r) return null;
   return {
@@ -46,6 +55,7 @@ export async function getSnapshot(id: string): Promise<Snapshot | null> {
     window: r.time_window,
     title: r.title,
     topicType: r.topic_type,
+    fetchedAt: r.fetched_at,
     stories: r.stories,
     createdAt: r.created_at,
   };

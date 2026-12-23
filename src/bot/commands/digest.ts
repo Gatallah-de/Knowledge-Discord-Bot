@@ -13,6 +13,8 @@ import { sourcesConfig } from "../../config/index.js";
 import { env, type WindowOpt } from "../../config/env.js";
 import { buildDigest, buildDigestPage, parseDigestCustomId, type DigestMessage, type DigestState } from "../digestView.js";
 import { getSnapshot } from "../../core/digestSnapshot.js";
+import { isFresh, lastFetch } from "../../core/topicFetches.js";
+import { normalizeTopic } from "../../core/topicMatch.js";
 import {
   TOPIC_TYPE_LABELS,
   TOPIC_TYPES,
@@ -91,11 +93,17 @@ export async function execute(i: ChatInputCommandInteraction) {
     await applyTypeOption(topic, i.options.getString("type"));
     const info = await resolveTopic(topic); // classified by Claude on first use
     const sources = chosen.length ? chosen : sourcesForType(info.type);
-    const jobId = await publishIngest({ topic, sources, window });
-    await waitForIngest(jobId, 2500);
-    // Let Claude judge new items before the result set is taken; what isn't judged by then is
-    // shown, marked "not checked yet", rather than silently dropped from a later page.
-    await waitForJudgement(topic, st.sources.length ? st.sources : undefined, window, JUDGEMENT_WAIT_MS);
+    if (!chosen.length && isFresh(await lastFetch(normalizeTopic(topic), window))) {
+      // Fetched recently (followed topics every PREFETCH_EVERY_HOURS), so its items are stored
+      // and analyzed: answer now, and fetch anything newer in the background for Refresh.
+      await publishIngest({ topic, sources, window });
+    } else {
+      const jobId = await publishIngest({ topic, sources, window });
+      await waitForIngest(jobId, 2500);
+      // Let Claude judge new items before the result set is taken; what isn't judged by then is
+      // shown, marked "not checked yet", rather than silently dropped from a later page.
+      await waitForJudgement(topic, st.sources.length ? st.sources : undefined, window, JUDGEMENT_WAIT_MS);
+    }
     const d = await buildDigest(st);
     await i.editReply({ embeds: [d.embed], components: d.components });
   } catch (err) {

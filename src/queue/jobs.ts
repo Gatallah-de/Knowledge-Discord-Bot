@@ -42,7 +42,10 @@ export type DigestPostJob = {
 };
 
 /** Periodic upkeep; the job name selects the task. */
-export type MaintenanceJob = { task: "rescore"; hours?: number };
+export type RescoreJob = { task: "rescore"; hours?: number };
+/** Fetch every followed topic, so its items are analyzed before anyone asks. */
+export type PrefetchJob = { task: "prefetch" };
+export type MaintenanceJob = RescoreJob | PrefetchJob;
 
 /** Union for generic helpers */
 export type JobPayload = IngestJob | EnrichJob | GraphJob | DigestPostJob | MaintenanceJob;

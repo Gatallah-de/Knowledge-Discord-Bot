@@ -271,12 +271,12 @@ describe("rescoring", () => {
 
   it("keeps one rescore scheduler, updated or removed to match the config", async () => {
     const q = getQueue(JOBS.MAINTENANCE);
-    await syncMaintenanceSchedules(30);
-    await syncMaintenanceSchedules(15);
+    await syncMaintenanceSchedules(30, 0);
+    await syncMaintenanceSchedules(15, 0);
     const all = await q.getJobSchedulers();
     expect(all.map((x) => x.key)).toEqual([RESCORE_SCHEDULER_ID]);
     expect(Number(all[0].every)).toBe(15 * 60_000);
-    await syncMaintenanceSchedules(0);
+    await syncMaintenanceSchedules(0, 0);
     expect(await q.getJobSchedulers()).toEqual([]);
   });
 });

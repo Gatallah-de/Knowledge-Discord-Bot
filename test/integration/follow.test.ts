@@ -15,7 +15,7 @@ import {
   follow, followSchedulerId, listFollows, MAX_FOLLOWS_PER_GUILD, syncFollowSchedules, unfollow,
 } from "../../src/core/subscriptions.js";
 import { postFollowDigest, setChannelPoster } from "../../src/workers/digestPosterWorker.js";
-import { runMaintenance } from "../../src/workers/maintenanceWorker.js";
+import { runPrefetch } from "../../src/workers/maintenanceWorker.js";
 import { STORY_ARTICLES, STORY_TOPIC } from "../scenarios.js";
 
 const GUILD = "100000000000000001";
@@ -90,9 +90,9 @@ describe("subscriptions", () => {
     expect((await q().getJobSchedulers(0, -1)).map((s) => s.key)).toEqual([followSchedulerId(r.status !== "limit" ? r.subscription.id : "")]);
   });
 
-  it("keeps followed topics fresh from maintenance", async () => {
+  it("keeps followed topics fresh by prefetching them", async () => {
     await follow({ guildId: GUILD, channelId: CHANNEL, topic: "react", hourUtc: 9, userId: "u" });
-    expect(await runMaintenance({ task: "rescore" })).toMatchObject({ ingests: 1 });
+    expect(await runPrefetch()).toEqual({ task: "prefetch", ingests: 1 });
   });
 });
 

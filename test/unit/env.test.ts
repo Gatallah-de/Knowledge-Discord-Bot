@@ -24,6 +24,12 @@ describe("loadEnv", () => {
     expect(e.ANTHROPIC_API_KEY).toBeUndefined();
   });
 
+  it("takes a prefetch interval that divides 24, or 0", () => {
+    expect(loadEnv(base).PREFETCH_EVERY_HOURS).toBe(3);
+    for (const h of ["0", "1", "6", "24"]) expect(loadEnv({ ...base, PREFETCH_EVERY_HOURS: h }).PREFETCH_EVERY_HOURS).toBe(Number(h));
+    for (const h of ["5", "25", "-1"]) expect(() => loadEnv({ ...base, PREFETCH_EVERY_HOURS: h })).toThrow(/PREFETCH_EVERY_HOURS/);
+  });
+
   it("reports every problem at once, by variable name", () => {
     let err: unknown;
     try {
