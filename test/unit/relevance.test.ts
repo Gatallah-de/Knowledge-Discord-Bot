@@ -21,6 +21,12 @@ describe("judgeRelevance", () => {
     expect(judgeRelevance("react", { technologies: [], similarity: 0.9 })).toBe(false);
   });
 
+  it("lets a tag feed's tag decide when Claude found no technologies at all", () => {
+    expect(judgeRelevance("react", { technologies: [], similarity: null, fromTagFeed: true })).toBe(true);
+    expect(judgeRelevance("react", { technologies: ["vite"], similarity: null, fromTagFeed: true })).toBe(false);
+    expect(judgeRelevance("react", { technologies: [], similarity: null, fromTagFeed: false })).toBe(false);
+  });
+
   it("falls back to embedding similarity, then to unknown", () => {
     expect(judgeRelevance("rust", { technologies: null, similarity: SIMILARITY_THRESHOLD + 0.01 })).toBe(true);
     expect(judgeRelevance("rust", { technologies: null, similarity: SIMILARITY_THRESHOLD - 0.01 })).toBe(false);

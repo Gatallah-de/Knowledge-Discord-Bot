@@ -1,6 +1,6 @@
 // src/eval/metrics.ts: scores entity extraction and topic relevance on the labelled set.
 import { topicMatcher } from "../core/topicMatch.js";
-import { judgeRelevance, SIMILARITY_THRESHOLD } from "../embed/relevance.js";
+import { judgeRelevance, SIMILARITY_THRESHOLD, TAG_FEED_SOURCES } from "../embed/relevance.js";
 import type { EvalItem } from "./dataset.js";
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, "");
@@ -47,7 +47,7 @@ export function keywordRelevant(item: EvalItem): boolean {
 }
 
 export function llmRelevant(item: EvalItem, technologies: string[]): boolean {
-  return judgeRelevance(item.topic, { technologies, similarity: null }) === true;
+  return judgeRelevance(item.topic, { technologies, similarity: null, fromTagFeed: TAG_FEED_SOURCES.has(item.source) }) === true;
 }
 
 export function embeddingRelevant(item: EvalItem, similarity: number, threshold = SIMILARITY_THRESHOLD): boolean {
