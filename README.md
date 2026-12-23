@@ -7,8 +7,9 @@ the items, extracts entities, builds an entity co-occurrence graph, and serves i
 
 Built with **discord.js 14**, **BullMQ** on **Redis**, **PostgreSQL**, and **graphology** + **node-canvas** for graph images.
 
-> **Status: under active rewrite.** M1 (foundation) is done: validated config, versioned migrations, tested
-> source adapters and integration tests. Some pipeline bugs remain (see [Known issues](#known-issues)); M2 fixes them.
+> **Status: under active rewrite.** M2 (pipeline correctness) is done: topics accumulate, duplicates are linked
+> across sources, digests refresh, scores stay current and the graph is derived rather than accumulated.
+> Entity extraction is still heuristic until M3 (see [Known issues](#known-issues)).
 
 ---
 
@@ -29,16 +30,27 @@ Commands are registered on every startup: to `DEV_GUILD_ID` if set (instant), ot
 
 ```
 Discord ──▶ bot (src/bot) ──publish──▶ [ingest] ──▶ [enrich] ──▶ [build_graph]
-                │                         │            │              │
-                └──────── reads ──────────┴── Postgres: items, nodes, edges, failed_jobs
+                │                         │            │              │        [maintenance]
+                │                         ▼            ▼              ▼        rescore + rebuild
+                └──── reads ────▶ Postgres: items, item_topics, item_entities, nodes, edges
 ```
 
 - **Sources** (`src/sources`): Hacker News (Algolia search), Google News (RSS search), GitHub (new repos by stars),
   Lobsters (tag feed), DEV Community (tag, by popularity) and any RSS/Atom feeds listed in `sources.yml`. Each adapter
   has one `search()` that fetches and normalizes, using an injectable `fetch` so tests can replay recorded responses.
-- **Queues and workers** (`src/queue`, `src/workers`): BullMQ on Redis. The bot process runs all workers in-process.
-- **Enrichment**: URL canonicalization, duplicate detection, entity extraction, scoring (recency, engagement, cross-source).
-- **Graph** (`src/core/graph.ts`, `src/graph/renderImage.ts`): `MENTIONS` and `CO_OCCURS` edges, rendered to PNG.
+- **Queues and workers** (`src/queue`, `src/workers`): BullMQ on Redis; the bot process runs all workers. Jobs are
+  only added in `src/queue/enqueue.ts`, which deduplicates with keys that are released when a job finishes: a repeated
+  ingest within `INGEST_MIN_INTERVAL_SECONDS` reuses the last one, and enrich/graph requests collapse into at most one
+  running and one pending job per key.
+- **Topics** (`item_topics`): every topic an item was found for, accumulated across ingests.
+- **Enrichment**: runs only when an item's content changed (content hash). URL canonicalization, cross-source
+  duplicate detection (one primary per canonical URL), entity extraction.
+- **Scoring** (`src/core/scoring.ts`): a story is scored on its primary from all its copies: recency, best
+  engagement, number of sources. The breakdown is stored in `score_details`. Recency decays, so a scheduled
+  maintenance job rescores the last 30 days every `RESCORE_EVERY_MINUTES`.
+- **Graph** (`src/core/graph.ts`, `src/graph/renderImage.ts`): derived from `item_entities`. A build recomputes a
+  topic's `MENTIONS` and `CO_OCCURS` weights (number of stories, last 30 days) in SQL, so rebuilding is idempotent.
+  Rendered to PNG by `/graph`.
 - **Schema** (`src/db/migrations`): numbered SQL migrations, applied at startup (or with `npm run migrate`), recorded
   with checksums in `schema_migrations`, serialized with an advisory lock.
 - **Config** (`src/config/env.ts`): every variable validated with zod at startup; all problems reported at once.
@@ -84,7 +96,7 @@ sync). Enabled sources, RSS feeds and scoring weights live in [`src/config/sourc
 | Script | Purpose |
 |---|---|
 | `npm run dev` | Run the bot and workers with `tsx` |
-| `npm run build` | Compile to `dist/` and copy runtime assets (`schema.sql`, `sources.yml`) |
+| `npm run build` | Compile to `dist/` and copy runtime assets (migrations, `sources.yml`) |
 | `npm start` | Run the compiled build |
 | `npm run migrate` | Apply pending database migrations |
 | `npm run lint` | ESLint (flat config, typescript-eslint) |
@@ -102,15 +114,14 @@ credentials).
 
 Pinned by tests marked `it.fails`, which get flipped as fixes land.
 
-- Fixed job ids mean repeated `/digest` calls for the same topic don't re-ingest while the old job is retained (M2).
-- Cross-source duplicate detection fails on a unique index, and the enrich worker swallows the error (M2).
-- Entity extraction is an n-gram heuristic, and topic matching is keyword-based (M3).
+- Entity extraction is an n-gram heuristic that drops CamelCase names such as "WebAssembly", and topic matching is
+  keyword-based (M3).
 
 ## Roadmap
 
 1. **M0, hygiene**: CI, lint, tests, Docker, accurate docs *(done)*
 2. **M1, foundation**: validated config, real migrations, tested source adapters (HN fixed; Lobsters, dev.to and RSS added; Reddit removed), integration tests, BullMQ 6 *(done)*
-3. **M2, pipeline correctness**: topics as a relation, working dedupe, refreshable jobs, incremental graph
+3. **M2, pipeline correctness**: topics as a relation, working dedupe, refreshable jobs, scheduled rescoring, derived graph *(done)*
 4. **M3, intelligence**: LLM entity extraction and summaries (cached per item, monthly cost cap), pgvector embeddings for topic matching and clustering
 5. **M4, Discord UX**: clustered digests, `/ask` with citations, `/follow` subscriptions, rate limits
 6. **M5, ship**: self-hosted deployment, monitoring, demo

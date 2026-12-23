@@ -8,8 +8,10 @@ import { engagementFactor } from "./engagement.js";
  */
 const DEFAULTS = { recency: 0.5, engagement: 0.4, crossSource: 0.1 } as const;
 
-function validateWeights(w: any) {
-  const num = (x: any) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
+type Weights = { recency: number; engagement: number; crossSource: number };
+
+function validateWeights(w: Partial<Weights> | undefined): Weights {
+  const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
   const recency = num(w?.recency) ?? DEFAULTS.recency;
   const engagement = num(w?.engagement) ?? DEFAULTS.engagement;
   const crossSource = num(w?.crossSource) ?? DEFAULTS.crossSource;
@@ -21,98 +23,95 @@ function validateWeights(w: any) {
     : { ...DEFAULTS };
 }
 
-let W = validateWeights(sourcesConfig?.weights);
+const W = validateWeights(sourcesConfig?.weights);
 
-/** Optional: call if you hot-reload config elsewhere */
-export function refreshScoringWeights() {
-  W = validateWeights(sourcesConfig?.weights);
-}
+/** Recency half-life. Scores decay with time, so they are refreshed on a schedule. */
+const HALF_LIFE_H = 24;
 
-/* ----------------------------- Helpers ----------------------------- */
-
-function recencyFactor(publishedISO?: string | null) {
-  if (!publishedISO) return 0.5; // unknown date → neutral
-  const ageHours = Math.max(0, (Date.now() - new Date(publishedISO).getTime()) / 3.6e6);
-  // half-life in hours (24h by default)
-  const HALF_LIFE_H = 24;
-  // Exponential decay to [0..1]
+export function recencyFactor(published: string | Date | null | undefined, now = new Date()): number {
+  if (!published) return 0.5; // unknown date → neutral
+  const ageHours = Math.max(0, (now.getTime() - new Date(published).getTime()) / 3.6e6);
   return Math.pow(0.5, ageHours / HALF_LIFE_H);
 }
 
-/* ------------------------ Core scoring logic ----------------------- */
+/** Distinct sources carrying a story → [0..1]: 1 → 0, 2 → 0.33, ≥4 → 1. */
+export function crossSourceFactor(distinctSources: number): number {
+  return Math.min(1, Math.max(0, (distinctSources - 1) / 3));
+}
+
+export type ScoreDetails = {
+  recency: number;
+  engagement: number;
+  crossSource: number;
+  sources: string[];
+  scoredAt: string;
+};
+
+type Copy = { source: string; published_at: string | Date | null; engagement: Record<string, unknown> };
 
 /**
- * Compute a per-item score from:
- *  - recency (exponential decay),
- *  - source-specific engagement,
- *  - cross-source signal (how many distinct sources share the same canonical URL).
- *
- * Writes the score back to the DB.
+ * Score a story from all its copies (the primary and its duplicates): recency of the
+ * earliest copy, the best engagement of any copy, and how many sources carry it.
  */
-export async function rescoreItemById(itemId: string): Promise<void> {
-  // Select only fields we actually need (avoid SELECT *)
-  const { rows, rowCount } = await pool.query<{
-    id: string;
-    source: string | null;
-    published_at: string | null;
-    canonical_url: string | null;
-    engagement: any;
-  }>(
-    `SELECT id, source, published_at, canonical_url, engagement
-     FROM items
-     WHERE id = $1
-     LIMIT 1`,
-    [itemId],
-  );
-  if (!rowCount) return;
+export function scoreStory(copies: Copy[], now = new Date()): { score: number; details: ScoreDetails } {
+  const times = copies.filter((c) => c.published_at).map((c) => new Date(c.published_at!).getTime());
+  const earliest = times.length ? new Date(Math.min(...times)) : null;
+  const sources = [...new Set(copies.map((c) => c.source))].sort();
 
-  const it = rows[0];
-
-  const r = recencyFactor(it.published_at);
-  const e = engagementFactor(it.source, it.engagement);
-
-  // Count distinct sources sharing the canonical URL.
-  // We treat the "primary" rows (duplicate_of IS NULL) plus any rows explicitly
-  // marked as duplicates of THIS item. This avoids double-counting other primaries.
-  const { rows: crossRows } = await pool.query<{ n: string }>(
-    `
-    SELECT COUNT(DISTINCT source)::int AS n
-    FROM items
-    WHERE canonical_url IS NOT NULL
-      AND LOWER(canonical_url) = LOWER($1)
-      AND (duplicate_of IS NULL OR duplicate_of = $2)
-    `,
-    [it.canonical_url ?? "", it.id],
-  );
-  const n = Number(crossRows[0]?.n ?? 1);
-  // Map n=1 → 0, n=2 → ~0.33, n>=4 → 1.0
-  const cross = Math.min(1, Math.max(0, (n - 1) / 3));
-
-  const score = W.recency * r + W.engagement * e + W.crossSource * cross;
-
-  await pool.query(`UPDATE items SET score = $2, updated_at = now() WHERE id = $1`, [it.id, score]);
+  const recency = recencyFactor(earliest, now);
+  const engagement = Math.max(0, ...copies.map((c) => engagementFactor(c.source, c.engagement)));
+  const crossSource = crossSourceFactor(sources.length);
+  const score = W.recency * recency + W.engagement * engagement + W.crossSource * crossSource;
+  return { score, details: { recency, engagement, crossSource, sources, scoredAt: now.toISOString() } };
 }
 
 /**
- * Rescore a recent sliding window (default = last 168h / 7d).
- * Returns the number of rows processed.
+ * Recompute the score of the story an item belongs to. A duplicate's story is scored
+ * on its primary; duplicates themselves carry no score (they are never listed).
  */
-export async function rescoreRecent(hours = 168, limit = 500): Promise<number> {
-  // Target only columns we need to compute score; then update each.
-  const { rows } = await pool.query<{ id: string }>(
-    `
-    SELECT id
-    FROM items
-    WHERE published_at IS NULL
-       OR published_at >= now() - ($1 || ' hours')::interval
-    ORDER BY published_at DESC NULLS LAST, created_at DESC
-    LIMIT $2
-    `,
-    [String(hours), limit],
+export async function rescoreItemById(itemId: string, now = new Date()): Promise<void> {
+  const { rows } = await pool.query<{ primary_id: string }>(
+    "SELECT COALESCE(duplicate_of, id) AS primary_id FROM items WHERE id = $1",
+    [itemId],
   );
-
-  for (const r of rows) {
-    await rescoreItemById(r.id);
+  if (!rows[0]) return;
+  const primaryId = rows[0].primary_id;
+  if (primaryId !== itemId) {
+    await pool.query("UPDATE items SET score = NULL, score_details = '{}' WHERE id = $1", [itemId]);
   }
-  return rows.length;
+
+  const { rows: copies } = await pool.query<Copy>(
+    "SELECT source, published_at, engagement FROM items WHERE id = $1 OR duplicate_of = $1",
+    [primaryId],
+  );
+  const { score, details } = scoreStory(copies, now);
+  await pool.query("UPDATE items SET score = $2, score_details = $3::jsonb WHERE id = $1", [
+    primaryId,
+    score,
+    JSON.stringify(details),
+  ]);
+}
+
+/**
+ * Rescore every primary item published within the last `hours`, in pages.
+ * Returns the number of items rescored.
+ */
+export async function rescoreRecent(hours = 168, pageSize = 500, now = new Date()): Promise<number> {
+  let done = 0;
+  let after = "";
+  for (;;) {
+    const { rows } = await pool.query<{ id: string }>(
+      `SELECT id FROM items
+       WHERE duplicate_of IS NULL
+         AND (published_at IS NULL OR published_at >= $1::timestamptz - ($2 || ' hours')::interval)
+         AND id > $3
+       ORDER BY id
+       LIMIT $4`,
+      [now.toISOString(), String(hours), after, pageSize],
+    );
+    for (const r of rows) await rescoreItemById(r.id, now);
+    done += rows.length;
+    if (rows.length < pageSize) return done;
+    after = rows[rows.length - 1].id;
+  }
 }

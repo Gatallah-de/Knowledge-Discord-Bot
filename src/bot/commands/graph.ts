@@ -3,10 +3,9 @@ import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
-import { pool } from "../../db/pg.js";
-import { renderGraphPNG, type GNode, type GEdge } from "../../graph/renderImage.js";
-
-type WindowOpt = "24h" | "7d" | "30d";
+import { renderGraphPNG } from "../../graph/renderImage.js";
+import { fetchTopicSubgraph } from "../../core/graph.js";
+import type { WindowOpt } from "../../config/env.js";
 
 export const data = new SlashCommandBuilder()
   .setName("graph")
@@ -34,94 +33,11 @@ export const data = new SlashCommandBuilder()
       ),
   );
 
-function windowToInterval(w: WindowOpt | undefined) {
-  if (w === "7d") return "7 days";
-  if (w === "30d") return "30 days";
-  return "24 hours";
-}
+const WINDOW_HOURS: Record<WindowOpt, number> = { "24h": 24, "7d": 7 * 24, "30d": 30 * 24 };
 
 /** choose the right responder depending on whether we've already deferred/replied */
 function responder(i: ChatInputCommandInteraction) {
   return i.deferred || i.replied ? i.editReply.bind(i) : i.reply.bind(i);
-}
-
-/**
- * Fetch a topic-centric subgraph using BOTH:
- *  - CO_OCCURS* (entity↔entity)
- *  - MENTIONS   (topic→entity)
- * Relation match is tolerant: UPPER(relation) LIKE 'CO_OCCURS%' OR = 'MENTIONS'.
- */
-async function fetchTopicSubgraph(topic: string, maxNodes = 50, window?: WindowOpt) {
-  const topicLc = topic.toLowerCase();
-  const interval = windowToInterval(window);
-  const cappedMax = Math.max(10, Math.min(200, maxNodes));
-
-  // 1) Seed nodes that appear in recent CO_OCCURS*/MENTIONS edges and whose label matches the topic text
-  const { rows: seedRows } = await pool.query<{
-    id: string; label: string; deg: number;
-  }>(
-    `
-    WITH recent_edges AS (
-      SELECT *
-      FROM edges
-      WHERE (UPPER(relation) LIKE 'CO_OCCURS%' OR relation = 'MENTIONS')
-        AND last_seen >= now() - INTERVAL '${interval}'
-        AND src <> dst
-    ),
-    degs AS (
-      SELECT n.id, n.label, COUNT(*) AS deg
-      FROM nodes n
-      JOIN recent_edges e ON (e.src = n.id OR e.dst = n.id)
-      WHERE lower(n.label) = $1 OR n.label ILIKE '%' || $1 || '%'
-      GROUP BY n.id, n.label
-      ORDER BY COUNT(*) DESC, n.label ASC
-      LIMIT $2
-    )
-    SELECT * FROM degs
-    `,
-    [topicLc, cappedMax],
-  );
-
-  if (seedRows.length === 0) return { nodes: [] as GNode[], edges: [] as GEdge[] };
-
-  const seedIds = seedRows.map(r => r.id);
-
-  // 2) Pull edges among the seed set within the window (include MENTIONS so the topic connects)
-  const { rows: edgeRows } = await pool.query<{
-    src: string; dst: string; weight: number;
-  }>(
-    `
-    SELECT e.src, e.dst, COALESCE(e.weight, 1) AS weight
-    FROM edges e
-    WHERE (UPPER(e.relation) LIKE 'CO_OCCURS%' OR e.relation = 'MENTIONS')
-      AND e.src = ANY($1)
-      AND e.dst = ANY($1)
-      AND e.src <> e.dst
-      AND e.last_seen >= now() - INTERVAL '${interval}'
-    `,
-    [seedIds],
-  );
-
-  // 3) Compute degrees from the selected edges (fallback to seed deg)
-  const degree = new Map<string, number>();
-  for (const e of edgeRows) {
-    degree.set(e.src, (degree.get(e.src) ?? 0) + 1);
-    degree.set(e.dst, (degree.get(e.dst) ?? 0) + 1);
-  }
-
-  const nodes: GNode[] = seedRows.map((r) => ({
-    id: r.id,
-    label: r.label,
-    weight: degree.get(r.id) ?? (Number(r.deg) || 1),
-  }));
-
-  const edges: GEdge[] = edgeRows.map((e) => ({
-    src: e.src,
-    dst: e.dst,
-    weight: e.weight,
-  }));
-
-  return { nodes, edges };
 }
 
 export async function execute(i: ChatInputCommandInteraction) {
@@ -139,7 +55,7 @@ export async function execute(i: ChatInputCommandInteraction) {
 
   if (format === "image") {
     try {
-      const { nodes, edges } = await fetchTopicSubgraph(topic, max, window);
+      const { nodes, edges } = await fetchTopicSubgraph(topic, { maxNodes: max, sinceHours: WINDOW_HOURS[window] });
       if (!nodes.length) {
         await reply(`No graph data yet for **${topic}** (${window}). Try \`/digest\` first or widen the window.`);
         return;
@@ -166,7 +82,7 @@ export async function execute(i: ChatInputCommandInteraction) {
 
   // TEXT fallback (simple summary)
   try {
-    const { nodes } = await fetchTopicSubgraph(topic, max, window);
+    const { nodes } = await fetchTopicSubgraph(topic, { maxNodes: max, sinceHours: WINDOW_HOURS[window] });
     if (!nodes.length) {
       await reply(`No graph data yet for **${topic}** (${window}).`);
       return;

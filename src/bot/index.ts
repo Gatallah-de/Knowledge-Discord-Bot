@@ -16,6 +16,7 @@ import { pool, closePool } from "../db/pg.js";
 import { runMigrations } from "../db/migrate.js";
 import { closeQueueEvents, closeQueues, closeRedis } from "../queue/client.js";
 import { startWorkers, stopWorkers } from "../workers/index.js";
+import { syncMaintenanceSchedules } from "../workers/maintenanceWorker.js";
 import { registerCommands, handlers } from "./commands/register.js";
 import { log } from "../util/logger.js";
 
@@ -128,6 +129,7 @@ async function main() {
 
   // 3) Pipeline workers run in-process
   const workers = startWorkers();
+  await syncMaintenanceSchedules();
 
   // 4) Register slash commands
   await registerCommands();

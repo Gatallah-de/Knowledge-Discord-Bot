@@ -1,13 +1,19 @@
 import { cpSync, mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { DEFAULT_MIGRATIONS_DIR, MigrationError, runMigrations } from "../../src/db/migrate.js";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { DEFAULT_MIGRATIONS_DIR, MigrationError, loadMigrations, runMigrations } from "../../src/db/migrate.js";
 import { createDatabase } from "../helpers/db.js";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   await Promise.all(cleanups.splice(0).map((f) => f()));
+});
+
+/** Names of every migration shipped in src/db/migrations, in order. */
+let ALL: string[] = [];
+beforeAll(async () => {
+  ALL = (await loadMigrations()).map((m) => m.name);
 });
 
 async function freshDb() {
@@ -23,9 +29,11 @@ async function tables(pool: import("pg").Pool) {
   return rows.map((r) => r.t);
 }
 
-function migrationsDirWith(extra: Record<string, string>): string {
+/** A migrations dir with the given shipped files (default: all of them) plus extra ones. */
+function migrationsDir(extra: Record<string, string> = {}, keep?: string[]): string {
   const dir = mkdtempSync(join(tmpdir(), "kb-mig-"));
-  cpSync(DEFAULT_MIGRATIONS_DIR, dir, { recursive: true });
+  if (keep) for (const name of keep) cpSync(join(DEFAULT_MIGRATIONS_DIR, name), join(dir, name));
+  else cpSync(DEFAULT_MIGRATIONS_DIR, dir, { recursive: true });
   for (const [name, sql] of Object.entries(extra)) writeFileSync(join(dir, name), sql);
   return dir;
 }
@@ -33,16 +41,16 @@ function migrationsDirWith(extra: Record<string, string>): string {
 describe("runMigrations", () => {
   it("creates the schema on an empty database, then is a no-op", async () => {
     const { pool } = await freshDb();
-    expect(await runMigrations(pool)).toEqual({ applied: ["0001_initial.sql"], alreadyApplied: 0 });
-    expect(await tables(pool)).toEqual(["edges", "failed_jobs", "items", "nodes", "schema_migrations"]);
-    expect(await runMigrations(pool)).toEqual({ applied: [], alreadyApplied: 1 });
+    expect(await runMigrations(pool)).toEqual({ applied: ALL, alreadyApplied: 0 });
+    expect(await tables(pool)).toEqual(["edges", "failed_jobs", "item_entities", "item_topics", "items", "nodes", "schema_migrations"]);
+    expect(await runMigrations(pool)).toEqual({ applied: [], alreadyApplied: ALL.length });
   });
 
   it("adopts a database created by the old run-schema.sql-at-boot startup", async () => {
     const { pool } = await freshDb();
     await pool.query(readFileSync(join(DEFAULT_MIGRATIONS_DIR, "0001_initial.sql"), "utf8"));
     await pool.query(`INSERT INTO items (id, source, url, raw) VALUES ('legacy', 'hn', 'https://x.example', '{}')`);
-    expect((await runMigrations(pool)).applied).toEqual(["0001_initial.sql"]);
+    expect((await runMigrations(pool)).applied).toEqual(ALL);
     const { rows } = await pool.query("SELECT id FROM items");
     expect(rows).toEqual([{ id: "legacy" }]);
   });
@@ -55,27 +63,62 @@ describe("runMigrations", () => {
       await Promise.all(pools.slice(1).map((p) => p.end()));
     });
     const results = await Promise.all(pools.map((p) => runMigrations(p)));
-    expect(results.flatMap((r) => r.applied)).toEqual(["0001_initial.sql"]);
+    expect(results.flatMap((r) => r.applied)).toEqual(ALL);
     const { rows } = await pool.query("SELECT count(*)::int AS n FROM schema_migrations");
-    expect(rows[0].n).toBe(1);
+    expect(rows[0].n).toBe(ALL.length);
   });
 
   it("rolls back a failing migration and does not record it", async () => {
     const { pool } = await freshDb();
-    const dir = migrationsDirWith({ "0002_broken.sql": "CREATE TABLE half_done (id int);\nSELECT * FROM no_such_table;" });
-    await expect(runMigrations(pool, { dir })).rejects.toThrow(/0002_broken\.sql failed/);
+    const dir = migrationsDir({ "0999_broken.sql": "CREATE TABLE half_done (id int);\nSELECT * FROM no_such_table;" });
+    await expect(runMigrations(pool, { dir })).rejects.toThrow(/0999_broken\.sql failed/);
     expect(await tables(pool)).not.toContain("half_done");
     const { rows } = await pool.query("SELECT version FROM schema_migrations ORDER BY 1");
-    expect(rows).toEqual([{ version: "0001" }]);
+    expect(rows.map((r) => r.version)).toEqual(ALL.map((n) => n.slice(0, 4)));
   });
 
   it("refuses to run when an applied migration was edited", async () => {
     const { pool } = await freshDb();
-    const dir = migrationsDirWith({ "0002_add.sql": "CREATE TABLE extra (id int);" });
+    const dir = migrationsDir({ "0999_add.sql": "CREATE TABLE extra (id int);" });
     await runMigrations(pool, { dir });
-    writeFileSync(join(dir, "0002_add.sql"), "CREATE TABLE extra (id bigint);");
+    writeFileSync(join(dir, "0999_add.sql"), "CREATE TABLE extra (id bigint);");
     const err = await runMigrations(pool, { dir }).catch((e) => e);
     expect(err).toBeInstanceOf(MigrationError);
-    expect(err.message).toMatch(/0002_add\.sql was modified/);
+    expect(err.message).toMatch(/0999_add\.sql was modified/);
+  });
+});
+
+describe("0002_item_topics", () => {
+  it("backfills item_topics with the query topic, not the entity terms enrichment appended", async () => {
+    const { pool } = await freshDb();
+    await runMigrations(pool, { dir: migrationsDir({}, ["0001_initial.sql"]) });
+    await pool.query(`
+      INSERT INTO items (id, source, url, raw, topics) VALUES
+        ('a', 'hn', 'https://a.example', '{}', '{Rust,"tokio runtime",async}'),
+        ('b', 'hn', 'https://b.example', '{}', '{}')`);
+    await runMigrations(pool);
+    const { rows } = await pool.query("SELECT item_id, topic FROM item_topics ORDER BY 1");
+    expect(rows).toEqual([{ item_id: "a", topic: "rust" }]);
+    const cols = await pool.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'items'");
+    expect(cols.rows.map((r) => r.column_name)).not.toContain("topics");
+    expect(cols.rows.map((r) => r.column_name)).toEqual(expect.arrayContaining(["content_hash", "enriched_hash"]));
+  });
+});
+
+describe("0004_item_entities", () => {
+  it("backfills entity links with the same node ids the code computes", async () => {
+    const { entityNodeId } = await import("../../src/core/graph.js");
+    const { pool } = await freshDb();
+    await runMigrations(pool, { dir: migrationsDir({}, ["0001_initial.sql", "0002_item_topics.sql", "0003_dedupe_indexes.sql"]) });
+    const entities = [{ text: "WebAssembly", type: "TERM" }, { text: " Rust ", type: "" }, { text: "", type: "TERM" }];
+    await pool.query("INSERT INTO items (id, source, url, raw, entities) VALUES ('e', 'hn', 'https://e.example', '{}', $1)", [
+      JSON.stringify(entities),
+    ]);
+    await runMigrations(pool);
+    const { rows } = await pool.query("SELECT entity_id FROM item_entities WHERE item_id = 'e' ORDER BY 1");
+    const expected = [entityNodeId({ text: "WebAssembly", type: "TERM" }), entityNodeId({ text: "Rust", type: "TERM" })].sort();
+    expect(rows.map((r) => r.entity_id)).toEqual(expected);
+    const labels = await pool.query("SELECT label, type FROM nodes ORDER BY label");
+    expect(labels.rows).toEqual([{ label: "Rust", type: "TERM" }, { label: "WebAssembly", type: "TERM" }]);
   });
 });

@@ -33,3 +33,8 @@ export function topicMatcher(topic: string): (text: string | null | undefined) =
 export function topicSlug(topic: string): string {
   return topic.toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
+
+/** Canonical form of a topic for storage and lookups: trimmed, single-spaced, lowercase. */
+export function normalizeTopic(topic: string): string {
+  return topic.trim().replace(/\s+/g, " ").toLowerCase();
+}

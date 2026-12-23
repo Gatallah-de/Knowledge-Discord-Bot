@@ -1,108 +1,100 @@
 // src/db/items.ts
 import { pool } from "./pg.js";
+import { hashId } from "../util/hashing.js";
+import { normalizeTopic } from "../core/topicMatch.js";
+import type { NormalizedItem } from "../sources/types.js";
+import type { WindowOpt } from "../config/env.js";
 
-/**
- * Type representing a normalized item stored in the database.
- * Each record corresponds to a piece of content (HN post, GitHub repo, etc.).
- */
+export type { WindowOpt };
+
+/** A stored item (primary or duplicate) as read back from the database. */
 export type Item = {
   id: string;
   source: string;
   url: string;
-  canonical_url?: string | null;
-  canonical_hash?: string | null;
-  duplicate_of?: string | null;
-  title?: string | null;
-  author?: string | null;
-  published_at?: string | null; // ISO string
-  engagement?: Record<string, unknown> | null;
-  summary?: string | null;
+  canonical_url: string | null;
+  canonical_hash: string | null;
+  duplicate_of: string | null;
+  title: string | null;
+  author: string | null;
+  published_at: string | null;
+  engagement: Record<string, unknown>;
+  summary: string | null;
   raw: Record<string, unknown>;
-  topics?: string[];
-  entities?: Array<{ text: string; type: string }>;
-  score?: number | null;
-  score_details?: Record<string, unknown> | null;
+  entities: Array<{ text: string; type: string }>;
+  score: number | null;
+  score_details: Record<string, unknown>;
+  content_hash: string | null;
+  enriched_hash: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
-export type WindowOpt = "24h" | "7d" | "30d";
+export type PagedResult<T> = { items: T[]; total: number };
 
-export type PagedResult<T> = {
-  items: T[];
-  total: number;
-};
-
-/* -------------------------------------------------------------------------- */
-/* Upserts                                                                    */
-/* -------------------------------------------------------------------------- */
+/** Hash of the source-provided content that enrichment depends on. */
+export function contentHash(n: Pick<NormalizedItem, "title" | "summary" | "url">): string {
+  return hashId([n.title, n.summary, n.url]);
+}
 
 /**
- * Insert or update a single item in the database.
- * - JSON fields are stringified and cast to ::jsonb.
- * - Topics are lowercased before insert.
- * - Handles new canonical_hash + score_details fields.
+ * Insert or refresh an item from a source. Only source-provided fields are written:
+ * enrichment (canonical URL, duplicate link, entities) is kept on re-ingest.
+ * Returns whether the item needs (re-)enrichment.
  */
-export async function upsertItem(i: Item): Promise<void> {
-  const engagementJson = JSON.stringify(i.engagement ?? {});
-  const rawJson = JSON.stringify(i.raw ?? {});
-  const entitiesJson = JSON.stringify(i.entities ?? []);
-  const topicsArr = (i.topics ?? []).map((t) => t.toLowerCase());
-  const scoreDetailsJson = JSON.stringify(i.score_details ?? {});
-
-  await pool.query(
-    `INSERT INTO items 
-       (id, source, url, canonical_url, canonical_hash, duplicate_of, title, author, published_at, 
-        engagement, summary, raw, topics, entities, score, score_details)
-     VALUES 
-       ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12::jsonb,$13,$14::jsonb,$15,$16::jsonb)
+export async function upsertSourceItem(n: NormalizedItem): Promise<{ needsEnrich: boolean }> {
+  const { rows } = await pool.query<{ needs_enrich: boolean }>(
+    `INSERT INTO items (id, source, url, title, author, published_at, engagement, summary, raw, content_hash)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10)
      ON CONFLICT (id) DO UPDATE SET
-       source        = EXCLUDED.source,
-       url           = EXCLUDED.url,
-       canonical_url = EXCLUDED.canonical_url,
-       canonical_hash= EXCLUDED.canonical_hash,
-       duplicate_of  = EXCLUDED.duplicate_of,
-       title         = EXCLUDED.title,
-       author        = EXCLUDED.author,
-       published_at  = EXCLUDED.published_at,
-       engagement    = EXCLUDED.engagement,
-       summary       = EXCLUDED.summary,
-       raw           = EXCLUDED.raw,
-       topics        = EXCLUDED.topics,
-       entities      = EXCLUDED.entities,
-       score         = EXCLUDED.score,
-       score_details = EXCLUDED.score_details,
-       updated_at    = now()`,
+       url          = EXCLUDED.url,
+       title        = EXCLUDED.title,
+       author       = EXCLUDED.author,
+       published_at = EXCLUDED.published_at,
+       engagement   = EXCLUDED.engagement,
+       summary      = EXCLUDED.summary,
+       raw          = EXCLUDED.raw,
+       content_hash = EXCLUDED.content_hash,
+       updated_at   = now()
+     RETURNING enriched_hash IS DISTINCT FROM content_hash AS needs_enrich`,
     [
-      i.id,
-      i.source,
-      i.url,
-      i.canonical_url ?? null,
-      i.canonical_hash ?? null,
-      i.duplicate_of ?? null,
-      i.title ?? null,
-      i.author ?? null,
-      i.published_at ?? null,
-      engagementJson, // ::jsonb
-      i.summary ?? null,
-      rawJson, // ::jsonb
-      topicsArr, // text[]
-      entitiesJson, // ::jsonb
-      i.score ?? null,
-      scoreDetailsJson, // ::jsonb
+      n.id,
+      n.source,
+      n.url,
+      n.title,
+      n.author,
+      n.published_at,
+      JSON.stringify(n.engagement ?? {}),
+      n.summary,
+      JSON.stringify(n.raw ?? {}),
+      contentHash(n),
     ],
+  );
+  return { needsEnrich: rows[0].needs_enrich };
+}
+
+/** Record that an item was found for a topic (idempotent; refreshes last_seen_at). */
+export async function attachTopic(itemId: string, topic: string): Promise<void> {
+  await pool.query(
+    `INSERT INTO item_topics (item_id, topic) VALUES ($1, $2)
+     ON CONFLICT (item_id, topic) DO UPDATE SET last_seen_at = now()`,
+    [itemId, normalizeTopic(topic)],
   );
 }
 
+export async function topicsOf(itemId: string): Promise<string[]> {
+  const { rows } = await pool.query<{ topic: string }>(
+    "SELECT topic FROM item_topics WHERE item_id = $1 ORDER BY topic",
+    [itemId],
+  );
+  return rows.map((r) => r.topic);
+}
+
 /* -------------------------------------------------------------------------- */
-/* Helpers                                                                    */
+/* Queries (primary items only: duplicate_of IS NULL)                         */
 /* -------------------------------------------------------------------------- */
 
-const CI_TOPIC_PREDICATE = `
-  EXISTS (
-    SELECT 1
-    FROM unnest(topics) AS t(topic)
-    WHERE lower(t.topic) = lower($1)
-  )
-`;
+const TOPIC_PREDICATE = `EXISTS (SELECT 1 FROM item_topics it WHERE it.item_id = items.id AND it.topic = $1)`;
 
 function toLowerArray(arr?: string[]) {
   return (arr ?? []).map((s) => s.toLowerCase());
@@ -114,36 +106,7 @@ function windowToInterval(w: WindowOpt) {
   return "24 hours";
 }
 
-/* -------------------------------------------------------------------------- */
-/* Queries (only primary items: duplicate_of IS NULL)                         */
-/* -------------------------------------------------------------------------- */
-
-/** Fetch top items for a topic (case-insensitive). */
-export async function findTopItems(
-  topic: string,
-  limit = 8,
-  sources?: string[],
-): Promise<Item[]> {
-  const useSource = Array.isArray(sources) && sources.length > 0;
-
-  const sql = `
-    SELECT *
-    FROM items
-    WHERE ${CI_TOPIC_PREDICATE}
-      AND duplicate_of IS NULL
-      ${useSource ? `AND lower(source) = ANY($3)` : ``}
-    ORDER BY COALESCE(score,0) DESC, published_at DESC NULLS LAST, id ASC
-    LIMIT $2
-  `;
-
-  const params: any[] = [topic, limit];
-  if (useSource) params.push(toLowerArray(sources));
-
-  const res = await pool.query(sql, params);
-  return res.rows as Item[];
-}
-
-/** Fetch recent items for a topic (case-insensitive) by hours back. */
+/** Fetch recent items for a topic by hours back. */
 export async function findRecentItems(
   topic: string,
   hoursBack = 168,
@@ -151,21 +114,18 @@ export async function findRecentItems(
   sources?: string[],
 ): Promise<Item[]> {
   const useSource = Array.isArray(sources) && sources.length > 0;
-
   const sql = `
     SELECT *
     FROM items
-    WHERE ${CI_TOPIC_PREDICATE}
+    WHERE ${TOPIC_PREDICATE}
       AND duplicate_of IS NULL
       ${useSource ? `AND lower(source) = ANY($4)` : ``}
       AND (published_at IS NULL OR published_at >= now() - ($3 || ' hours')::interval)
     ORDER BY published_at DESC NULLS LAST, COALESCE(score,0) DESC, id ASC
     LIMIT $2
   `;
-
-  const params: any[] = [topic, limit, String(hoursBack)];
+  const params: unknown[] = [normalizeTopic(topic), limit, String(hoursBack)];
   if (useSource) params.push(toLowerArray(sources));
-
   const res = await pool.query(sql, params);
   return res.rows as Item[];
 }
@@ -179,43 +139,28 @@ export async function findTopItemsPaged(
   window: WindowOpt = "24h",
 ): Promise<PagedResult<Item>> {
   const useSource = Array.isArray(sources) && sources.length > 0;
-  const srcArray = useSource ? toLowerArray(sources) : [];
-
-  const where: string[] = [CI_TOPIC_PREDICATE, `duplicate_of IS NULL`];
-  const params: any[] = [topic]; // $1
+  const where: string[] = [
+    TOPIC_PREDICATE,
+    `duplicate_of IS NULL`,
+    `(published_at IS NULL OR published_at >= now() - INTERVAL '${windowToInterval(window)}')`,
+  ];
+  const params: unknown[] = [normalizeTopic(topic)];
   let p = 2;
-
-  where.push(`(published_at IS NULL OR published_at >= now() - INTERVAL '${windowToInterval(window)}')`);
-
   if (useSource) {
     where.push(`lower(source) = ANY($${p})`);
-    params.push(srcArray);
+    params.push(toLowerArray(sources));
     p++;
   }
-
   const whereSql = `WHERE ${where.join(" AND ")}`;
 
-  const totalSql = `SELECT COUNT(*)::int AS total FROM items ${whereSql}`;
-  const totalParams = params.slice();
-
-  const itemsSql = `
-    SELECT *
-    FROM items
-    ${whereSql}
-    ORDER BY COALESCE(score,0) DESC, published_at DESC NULLS LAST, id ASC
-    LIMIT $${p} OFFSET $${p + 1}
-  `;
-  const itemsParams = params.concat([limit, offset]);
-
-  const client = await pool.connect();
-  try {
-    const [{ rows: totalRows }, { rows: items }] = await Promise.all([
-      client.query(totalSql, totalParams),
-      client.query(itemsSql, itemsParams),
-    ]);
-    const total = totalRows[0]?.total ?? 0;
-    return { items: items as Item[], total };
-  } finally {
-    client.release();
-  }
+  const [{ rows: totalRows }, { rows: items }] = await Promise.all([
+    pool.query(`SELECT COUNT(*)::int AS total FROM items ${whereSql}`, params),
+    pool.query(
+      `SELECT * FROM items ${whereSql}
+       ORDER BY COALESCE(score,0) DESC, published_at DESC NULLS LAST, id ASC
+       LIMIT $${p} OFFSET $${p + 1}`,
+      [...params, limit, offset],
+    ),
+  ]);
+  return { items: items as Item[], total: totalRows[0]?.total ?? 0 };
 }

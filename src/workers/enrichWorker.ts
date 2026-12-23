@@ -1,29 +1,26 @@
 // src/workers/enrichWorker.ts
-import { makeWorker, getQueue } from "../queue/client.js";
-import { JOBS, jobKey, type EnrichJob } from "../queue/jobs.js";
+import { makeWorker } from "../queue/client.js";
+import { JOBS, type EnrichJob } from "../queue/jobs.js";
+import { enqueueGraph } from "../queue/enqueue.js";
 import { log } from "../util/logger.js";
 import { pool } from "../db/pg.js";
+import { topicsOf } from "../db/items.js";
 
-import { extractEntities, mergeEntities } from "../core/entities.js";
+import { extractEntities, mergeEntities, type Entity } from "../core/entities.js";
 import { canonicalizeUrl } from "../util/canonical.js";
 import { sha1Hex } from "../util/hashing.js";
 import { rescoreItemById } from "../core/scoring.js";
-
-const graphQ = () => getQueue(JOBS.BUILD_GRAPH);
+import { setItemEntities } from "../core/graph.js";
 
 /**
  * ENRICH worker (idempotent)
- * - Load item
- * - Compute canonical_url + canonical_hash
- * - Detect duplicate_of (first primary wins)
- * - Extract/merge entities; filter low-signal tokens; expand topics
- * - Update row (no upsert → avoids NOT NULL issues)
- * - Rescore item
- * - Enqueue BUILD_GRAPH for touched topics (idempotent)
+ * - Skips items whose content was already enriched (enriched_hash = content_hash)
+ * - Computes canonical_url + canonical_hash and detects duplicates
+ * - Extracts entities from title + summary
+ * - Rescores, then queues a graph rebuild for the item's topics
  */
 
 const MAX_ENTITIES = 50;
-const MAX_TOPICS = 24;
 
 // very small stoplist to keep junk out without being too aggressive
 const STOP = new Set([
@@ -48,147 +45,109 @@ function strongEntity(text: string): boolean {
   return !/^(would|consider|replacement|question|help|guide|tips)$/i.test(t);
 }
 
+export function itemEntities(title: string | null, summary: string | null): Entity[] {
+  const merged = mergeEntities(title ? extractEntities(title) : [], summary ? extractEntities(summary) : []);
+  const seen = new Set<string>();
+  const out: Entity[] = [];
+  for (const e of merged) {
+    const text = String(e?.text ?? "").trim();
+    if (!text || !strongEntity(text)) continue;
+    const type = (String(e?.type ?? "").trim() || "TERM").toUpperCase();
+    const key = `${text.toLowerCase()}|${type}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ text, type });
+    if (out.length >= MAX_ENTITIES) break;
+  }
+  return out;
+}
+
+export type EnrichResult = {
+  itemId: string;
+  skipped?: "missing" | "unchanged";
+  duplicate_of?: string | null;
+  entities?: number;
+};
+
+/** The primary item (not itself a duplicate) holding this canonical hash, other than self. */
+async function findPrimary(canonicalHash: string, selfId: string): Promise<string | null> {
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT id FROM items WHERE canonical_hash = $1 AND duplicate_of IS NULL AND id <> $2 LIMIT 1`,
+    [canonicalHash, selfId],
+  );
+  return rows[0]?.id ?? null;
+}
+
+export async function enrichItem(itemId: string): Promise<EnrichResult> {
+  const res = await pool.query<{
+    id: string;
+    url: string;
+    title: string | null;
+    summary: string | null;
+    content_hash: string | null;
+    enriched_hash: string | null;
+  }>(`SELECT id, url, title, summary, content_hash, enriched_hash FROM items WHERE id = $1`, [itemId]);
+  const item = res.rows[0];
+  if (!item) {
+    log.warn({ itemId }, "enrich:no_item_found");
+    return { itemId, skipped: "missing" };
+  }
+  if (item.content_hash && item.enriched_hash === item.content_hash) {
+    return { itemId, skipped: "unchanged" };
+  }
+
+  // Canonicalization + duplicate detection
+  const canonical_url = canonicalizeUrl(String(item.url ?? ""));
+  const canonical_hash = canonical_url ? sha1Hex(canonical_url) : null;
+
+  const entities = itemEntities(item.title, item.summary);
+
+  // Two copies of a story enriched at the same time can both find no primary; the unique
+  // index on primaries rejects the second, and a fresh lookup then finds the first.
+  let duplicate_of: string | null = null;
+  for (let attempt = 1; ; attempt++) {
+    duplicate_of = canonical_hash ? await findPrimary(canonical_hash, item.id) : null;
+    try {
+      await pool.query(
+        `UPDATE items SET
+           canonical_url  = $2,
+           canonical_hash = $3,
+           duplicate_of   = $4,
+           entities       = $5::jsonb,
+           enriched_hash  = $6,
+           updated_at     = now()
+         WHERE id = $1`,
+        [item.id, canonical_url || null, canonical_hash || null, duplicate_of, JSON.stringify(entities), item.content_hash],
+      );
+      break;
+    } catch (err) {
+      if (attempt >= 3 || (err as { code?: string }).code !== "23505") throw err;
+    }
+  }
+
+  await setItemEntities(item.id, entities);
+
+  if (duplicate_of) {
+    // If this item was a primary until now, its duplicates follow it to the new primary.
+    await pool.query("UPDATE items SET duplicate_of = $2 WHERE duplicate_of = $1", [item.id, duplicate_of]);
+  }
+
+  await rescoreItemById(item.id);
+
+  // Rebuild the graph for the topics this item was found for.
+  for (const t of await topicsOf(item.id)) await enqueueGraph(t, { limit: 100 });
+
+  log.info({ itemId, canonical_hash, duplicate_of, entities: entities.length }, "enrich:done");
+  return { itemId, duplicate_of, entities: entities.length };
+}
+
 export function startEnrichWorker() {
   return makeWorker<EnrichJob>(JOBS.ENRICH, async ({ data }) => {
-  const { itemId } = data;
-
-  try {
-    log.debug({ itemId }, "enrich:start");
-
-    // 1) Load minimal fields
-    const res = await pool.query<{
-      id: string;
-      url: string;
-      title: string | null;
-      summary: string | null;
-      topics: string[] | null;
-      entities: any[] | null;
-    }>(
-      `
-      SELECT id, url, title, summary, topics, entities
-      FROM items
-      WHERE id = $1
-      LIMIT 1
-      `,
-      [itemId],
-    );
-    if (res.rowCount === 0) {
-      log.warn({ itemId }, "enrich:no_item_found");
-      return;
+    try {
+      return await enrichItem(data.itemId);
+    } catch (err) {
+      log.error({ itemId: data.itemId, err }, "enrich:error");
+      throw err; // let BullMQ retry, then record it in failed_jobs
     }
-    const item = res.rows[0];
-
-    // 2) Canonicalization + duplicate detection
-    const canonical_url = canonicalizeUrl(String(item.url ?? ""));
-    const canonical_hash = canonical_url ? sha1Hex(canonical_url) : null;
-
-    let duplicate_of: string | null = null;
-    if (canonical_hash) {
-      const { rows } = await pool.query<{ id: string }>(
-        `
-        SELECT id
-        FROM items
-        WHERE canonical_hash = $1
-          AND duplicate_of IS NULL
-        ORDER BY id ASC
-        LIMIT 1
-        `,
-        [canonical_hash],
-      );
-      const primaryId = rows[0]?.id ?? null;
-      if (primaryId && primaryId !== item.id) duplicate_of = primaryId;
-    }
-
-    // 3) Entities (title + summary) → merge → filter → dedupe → cap
-    const title = typeof item.title === "string" ? item.title : "";
-    const summary = typeof item.summary === "string" ? item.summary : "";
-
-    const entsTitle = title ? extractEntities(title) : [];
-    const entsSummary = summary ? extractEntities(summary) : [];
-    const merged = mergeEntities(entsTitle, entsSummary) ?? [];
-
-    const seen = new Set<string>();
-    const entities: Array<{ text: string; type: string }> = [];
-    for (const e of merged) {
-      const raw = String(e?.text ?? "").trim();
-      if (!raw) continue;
-      if (!strongEntity(raw)) continue;
-
-      const type = (String(e?.type ?? "").trim() || "TERM").toUpperCase();
-      const key = `${raw.toLowerCase()}|${type}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      entities.push({ text: raw, type });
-      if (entities.length >= MAX_ENTITIES) break;
-    }
-
-    // 4) Topics: keep existing (lowercased) + entity texts (lowercased)
-    const topicSet = new Set<string>();
-    for (const t of item.topics ?? []) {
-      const s = String(t ?? "").trim().toLowerCase();
-      if (s) topicSet.add(s);
-    }
-    for (const e of entities) {
-      const s = e.text.trim().toLowerCase();
-      if (!s) continue;
-      topicSet.add(s);
-      if (topicSet.size >= MAX_TOPICS) break;
-    }
-    const topics = Array.from(topicSet.values());
-
-    // 5) Update enriched fields (no upsert)
-    await pool.query(
-      `
-      UPDATE items SET
-        canonical_url  = $2,
-        canonical_hash = $3,
-        duplicate_of   = $4,
-        entities       = $5::jsonb,
-        topics         = $6,
-        updated_at     = now()
-      WHERE id = $1
-      `,
-      [
-        item.id,
-        canonical_url || null,
-        canonical_hash || null,
-        duplicate_of,
-        JSON.stringify(entities),
-        topics,
-      ],
-    );
-
-    // 6) Rescore
-    await rescoreItemById(item.id);
-
-    // 7) Enqueue BUILD_GRAPH for touched topics
-    if (topics.length) {
-      const uniq = new Set(topics);
-      await Promise.all(
-        Array.from(uniq).map((t) =>
-          graphQ().add(
-            JOBS.BUILD_GRAPH,
-            { topic: t, limit: 100 as number },
-            { jobId: jobKey("graph", t), removeOnComplete: 200, removeOnFail: 200 },
-          ),
-        ),
-      );
-    }
-
-    log.info(
-      {
-        itemId,
-        canonical_url: canonical_url || null,
-        canonical_hash: canonical_hash || null,
-        duplicate_of,
-        entities: entities.length,
-        topics: topics.length,
-        kicked_graph_for: topics,
-      },
-      "enrich:done",
-    );
-  } catch (err: any) {
-    log.error({ itemId, err: err?.message, stack: err?.stack }, "enrich:error");
-  }
-});
+  });
 }
