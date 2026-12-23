@@ -117,6 +117,29 @@ docker compose down          # stop; keeps all data
 docker compose down -v       # stop and DELETE the database, Redis and log volumes (backups/ stays)
 ```
 
+## Commands show up twice
+
+The bot registers its commands to one server when `DEV_GUILD_ID` is set, and globally when it isn't. If both sets
+exist (for example, global ones left over from an earlier version), Discord lists every command twice. Global
+commands are never removed automatically, so clear them once from inside the bot container. The token is read from
+the container's environment and never printed; guild commands are not touched:
+
+```bash
+docker compose exec -T bot node --input-type=module -e '
+import { REST, Routes } from "discord.js";
+const { DISCORD_TOKEN: t, DISCORD_APP_ID: app, DEV_GUILD_ID: guild } = process.env;
+const rest = new REST().setToken(t);
+const names = (l) => l.map((c) => c.name).sort().join(", ") || "(none)";
+await rest.put(Routes.applicationCommands(app), { body: [] });
+console.log("global:", names(await rest.get(Routes.applicationCommands(app))));
+if (guild) console.log("guild: ", names(await rest.get(Routes.applicationGuildCommands(app, guild))));
+'
+```
+
+Expect `global: (none)` and the six commands under `guild:`. The Discord client may need a restart (Ctrl+R) to
+drop the old entries. If you later remove `DEV_GUILD_ID` to go global, clear the guild commands the same way, with
+`Routes.applicationGuildCommands(app, guild)` in the `put`.
+
 ## Running on a laptop
 
 - If the lid closes and the laptop sleeps, the bot goes offline until it wakes. To keep it running with the lid
