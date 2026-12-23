@@ -5,17 +5,6 @@ import { z } from "zod";
 export const WINDOWS = ["24h", "7d", "30d"] as const;
 export type WindowOpt = (typeof WINDOWS)[number];
 
-/** Comma-separated list → trimmed, non-empty strings. */
-const csv = z
-  .string()
-  .optional()
-  .transform((v) =>
-    (v ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean),
-  );
-
 /** Empty strings (as left by a copied .env.example) count as unset. */
 const optionalString = z
   .string()
@@ -51,7 +40,6 @@ const EnvSchema = z.object({
   /** Allow downloading the embedding model on first use (off in the Docker image). */
   EMBED_ALLOW_DOWNLOAD: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
 
-  DEFAULT_SOURCES: csv,
   DEFAULT_WINDOW: z.enum(WINDOWS).default("24h"),
   /** If set, logs are also written to <LOG_DIR>/bot.<date>.N.log, rotated daily. */
   LOG_DIR: optionalString,

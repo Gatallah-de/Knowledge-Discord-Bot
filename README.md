@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Gatallah-de/Knowledge-Discord-Bot/actions/workflows/ci.yml/badge.svg)](https://github.com/Gatallah-de/Knowledge-Discord-Bot/actions/workflows/ci.yml)
 
-A TypeScript Discord bot that ingests tech news for a topic from several sources, deduplicates and scores
+A TypeScript Discord bot that ingests news for a topic (software, current affairs, games, science) from several sources, deduplicates and scores
 the items, has Claude summarize them and pull out typed entities, builds an entity co-occurrence graph, and serves
 it all through slash commands.
 
@@ -10,10 +10,12 @@ Built with **discord.js 14**, **BullMQ** on **Redis**, **PostgreSQL** with **pgv
 local sentence embeddings (**transformers.js**), and **graphology** + **node-canvas** for graph images.
 
 - **Story digests**: articles about the same thing are grouped across sources, and each story gets one summary.
+- **Topic types**: Claude classifies each topic once (tech, news, gaming, science/space, other); the type picks the
+  sources and how relevance is judged, and `type:` on `/digest` and `/follow` corrects it.
 - **`/ask`**: answers from the collected stories only, citing them, and says so when they don't cover a question.
 - **`/follow`**: a channel gets a topic's digest every day.
-- **Measured** ([docs/EVAL.md](docs/EVAL.md)): on 51 labelled items, Claude's entities score 89% F1 against 18% for
-  the old heuristic, and it decides whether an item is really about a topic with 96% accuracy against 61% for
+- **Measured** ([docs/EVAL.md](docs/EVAL.md)): on 59 labelled items, Claude's entities score 89% F1 against 18% for
+  the old heuristic, and it decides whether an item is really about a topic with 97% accuracy against 59% for
   keyword matching.
 - **Cheap to run**: about $0.0001 per Claude call, every result cached, a hard monthly cap in code.
 - **Self-hosted**: one Docker Compose stack with health checks, a queue dashboard and daily backups
@@ -30,13 +32,13 @@ React stories, sized by how many stories mention them, colored by community.*
 
 | Command | What it does |
 |---|---|
-| `/digest topic [window] [sources]` | The topic's top stories: articles about the same thing are grouped across sources, each story gets one summary; Prev/Next/Refresh buttons |
+| `/digest topic [window] [sources] [type]` | The topic's top stories (from its type's sources unless `sources` is given): articles about the same thing are grouped across sources, each story gets one summary; Prev/Next/Refresh buttons |
 | `/ask question [topic]` | Answers from the stored stories only, citing them as [1], [2]…; says so when they don't cover the question |
-| `/follow add|remove|list` | A channel gets a topic's digest every day at an hour (UTC). Defaults to members with Manage Channels; adjustable in Server Settings → Integrations |
+| `/follow add|remove|list` | A channel gets a topic's digest every day at an hour (UTC); `add` takes `type` too. Defaults to members with Manage Channels; adjustable in Server Settings → Integrations |
 | `/graph topic [max] [format] [window]` | Entity co-occurrence graph as text, or as a PNG (ForceAtlas2 layout, Louvain communities) |
 | `/entities topic [limit]` | Debug: recent items with extracted entities; full rows attached as JSON |
 | `/inspect id` | Debug: one stored item, including canonical URL, duplicate link and score |
-| `/sources` | Lists registered and enabled sources |
+| `/sources` | Lists registered and enabled sources, and which are queried per topic type |
 | `/status` | Queues, collected stories, this month's Claude spend against the cap (Manage Channels by default) |
 
 Commands are registered on every startup: to `DEV_GUILD_ID` if set (instant), otherwise globally (can take up to an hour).
@@ -189,7 +191,8 @@ recorded calls:
 |---|---|---|---|
 | Item analysis | once per new item content | $0.00009 | $0.00024 |
 | Story summary | once per multi-article story | $0.00014 | |
-| Place check | once per topic that is no region; once per place for a region topic | $0.00002 | $0.00010 |
+| Topic classification | once per topic | $0.00004 | $0.00012 |
+| Place check | once per news topic that is not a region; once per place for a region topic | $0.00002 | $0.00010 |
 | `/ask` | per question | $0.00012 | $0.00017 |
 
 Every result is cached, so a refreshed digest or a repeated post costs nothing. `/status` shows the month's spend;

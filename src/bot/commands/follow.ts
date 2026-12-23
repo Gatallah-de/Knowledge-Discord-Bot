@@ -13,7 +13,8 @@ import {
 } from "discord.js";
 import { follow, listFollows, MAX_FOLLOWS_PER_GUILD, unfollow } from "../../core/subscriptions.js";
 import { publishIngest } from "../../queue/publish.js";
-import { defaultSources } from "../../config/index.js";
+import { TOPIC_TYPE_LABELS, resolveTopic, sourcesForType } from "../../core/topicType.js";
+import { applyTypeOption, TYPE_CHOICES } from "./digest.js";
 import { checkRateLimit } from "../rateLimit.js";
 
 const POSTABLE = [ChannelType.GuildText, ChannelType.GuildAnnouncement] as const;
@@ -29,7 +30,10 @@ export const data = new SlashCommandBuilder()
       .setDescription("Follow a topic in a channel (or change its time)")
       .addStringOption((o) => o.setName("topic").setDescription("e.g. react").setRequired(true).setMaxLength(40))
       .addIntegerOption((o) => o.setName("hour").setDescription("Hour of day, UTC (default 9)").setMinValue(0).setMaxValue(23))
-      .addChannelOption((o) => o.setName("channel").setDescription("Where to post (default: this channel)").addChannelTypes(...POSTABLE)),
+      .addChannelOption((o) => o.setName("channel").setDescription("Where to post (default: this channel)").addChannelTypes(...POSTABLE))
+      .addStringOption((o) =>
+        o.setName("type").setDescription("Correct the topic's type (default: classified automatically)").addChoices(...TYPE_CHOICES),
+      ),
   )
   .addSubcommand((s) =>
     s
@@ -94,19 +98,21 @@ export async function execute(i: ChatInputCommandInteraction) {
     return;
   }
   const hourUtc = i.options.getInteger("hour") ?? 9;
+  await i.deferReply({ flags: MessageFlags.Ephemeral }); // classifying or re-judging can take a moment
   const r = await follow({ guildId: i.guildId, channelId: channel.id, topic, hourUtc, userId: i.user.id });
   if (r.status === "limit") {
-    await i.reply(ephemeral(`This server already follows ${MAX_FOLLOWS_PER_GUILD} topics. Remove one with \`/follow remove\` first.`));
+    await i.editReply(`This server already follows ${MAX_FOLLOWS_PER_GUILD} topics. Remove one with \`/follow remove\` first.`);
     return;
   }
+  await applyTypeOption(topic, i.options.getString("type"));
+  const info = await resolveTopic(topic);
   // Start collecting now, so the first post has something to show.
-  await publishIngest({ topic, sources: defaultSources(), window: "24h" }).catch(() => undefined);
+  await publishIngest({ topic, sources: sourcesForType(info.type), window: "24h" }).catch(() => undefined);
   const when = `${String(hourUtc).padStart(2, "0")}:00 UTC`;
-  await i.reply(
-    ephemeral(
-      r.status === "created"
-        ? `Following **${r.subscription.topic}**: its digest will be posted in <#${channel.id}> every day at ${when}.`
-        : `Updated: **${r.subscription.topic}** is now posted in <#${channel.id}> every day at ${when}.`,
-    ),
+  const kind = `(${TOPIC_TYPE_LABELS[info.type]}; change with \`type:\`)`;
+  await i.editReply(
+    r.status === "created"
+      ? `Following **${r.subscription.topic}** ${kind}: its digest will be posted in <#${channel.id}> every day at ${when}.`
+      : `Updated: **${r.subscription.topic}** ${kind} is now posted in <#${channel.id}> every day at ${when}.`,
   );
 }

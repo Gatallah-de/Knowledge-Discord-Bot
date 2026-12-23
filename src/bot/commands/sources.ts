@@ -2,6 +2,7 @@
 import { SlashCommandBuilder, MessageFlags, type ChatInputCommandInteraction } from "discord.js";
 import { sourcesConfig } from "../../config/index.js";
 import { SOURCES } from "../../sources/index.js";
+import { TOPIC_TYPE_LABELS, TOPIC_TYPES, sourcesForType } from "../../core/topicType.js";
 
 export const data = new SlashCommandBuilder().setName("sources").setDescription("List available and enabled sources");
 
@@ -11,11 +12,15 @@ export async function execute(i: ChatInputCommandInteraction) {
     (a) => `${enabled.has(a.key) ? "✅" : "▫️"} \`${a.key}\`: **${a.displayName}**`,
   );
   const feeds = sourcesConfig.rss.feeds.map((f) => `• ${f.name}`).join("\n");
+  const types = TOPIC_TYPES.map((t) => `• **${TOPIC_TYPE_LABELS[t]}**: ${sourcesForType(t).join(", ")}`).join("\n");
 
   await i.reply({
     content: [
       "**Sources** (✅ enabled)",
       ...lines,
+      "",
+      "**Queried per topic type** (each topic is classified once; `type:` on /digest and /follow corrects it)",
+      types,
       "",
       `**RSS feeds** (${sourcesConfig.rss.feeds.length})`,
       feeds || "_none configured_",

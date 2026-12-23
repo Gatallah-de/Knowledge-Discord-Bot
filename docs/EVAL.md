@@ -4,16 +4,18 @@ How well the bot tells what an item is about, measured on a small hand-labelled 
 
 ## The set
 
-51 synthetic items (`test/fixtures/eval/items.json`), written for this project in the style of
-the bot's sources. They are not real articles. They cover six software topics (react, rust,
-kubernetes, postgresql, python, webassembly) and one that isn't software, germany, since a
-digest can be asked for any topic. 6 of the germany items are about places inside Germany that
-don't name it (Berlin, Saxony-Anhalt, the Port of Hamburg). 14 are deliberate look-alikes that share the topic's word
-but are not about it ("markets react", "rust on cars", "a python in Florida", "a town called
-New Germany").
+59 synthetic items (`test/fixtures/eval/items.json`), written for this project in the style of
+the bot's sources. They are not real articles. They cover nine topics, one or more of each type
+(src/core/topicType.ts): six software topics (react, rust, kubernetes, postgresql, python,
+webassembly), germany (news), zelda (gaming) and jwst (science). 4 of the germany items are about
+places inside Germany that don't name it (Berlin, Saxony-Anhalt, Munich Airport, the Port of
+Hamburg). 17 are deliberate look-alikes that share the topic's word but are not about it
+("markets react", "rust on cars", "a python in Florida", "a town called New Germany", "Zelda
+Williams", "JWST Logistics").
 
 Each item is labelled with:
-- **about the topic?** Is it about the topic: the software technology, or for germany, the country?
+- **about the topic?** Is it about the topic: the software technology, the country, the game
+  series, the telescope?
 - **entities:** the named things a reader would expect in the entity graph.
 
 The labels are mine (drafted by Claude Code) and are open to argument: k2 and y3 below are
@@ -23,23 +25,31 @@ labelled as being about Kubernetes and Python although they never name them.
 
 - **Entities:** micro-averaged precision and recall against the labels. Names match ignoring
   case and punctuation ("Node.js" = "nodejs"), with no partial credit.
-- **Relevance:** precision and recall of "about the topic", plus accuracy over all 51 items.
+- **Relevance:** precision and recall of "about the topic", plus accuracy over all 59 items.
 - **Approaches compared:**
   - *heuristic / keyword:* what the bot did before M3: phrase extraction, and the topic word
     appearing in the title or text.
-  - *Claude:* `claude-haiku-5-5` via `src/llm/analyze.ts`: typed entities, and the
-    technologies the item is about. An item is about the topic if the topic is among its
-    technologies, or is one of its other entities (a place, organization, person, product or
-    event; TECH entities are left to the technologies, which leave out passing mentions), or,
-    when the topic is a region, one of its PLACE entities lies inside it: Claude is asked once
-    per (region, place) and the answer is cached (`src/llm/places.ts`). An item
-    from a tag feed (DEV, Lobsters) for which Claude lists no technologies at all keeps the
-    feed's tag; this changes no result on this set.
+  - *Claude:* `claude-haiku-5-5`. Each topic is classified once (`src/llm/topicType.ts`:
+    tech, news, gaming, science or other, with its other names, e.g. "james webb space
+    telescope" for jwst, "deutschland" and its Arabic name for germany). Each item is analyzed
+    once (`src/llm/analyze.ts`: typed entities, and the technologies it is about). An item is
+    about the topic if the topic is among its technologies, or if an entity is the topic or one
+    of its other names, judged by type:
+    - *tech:* an entity other than TECH (TECH entities are left to the technologies, which
+      leave out passing mentions); an item from a tag feed (DEV, Lobsters) for which Claude lists
+      no technologies at all keeps the feed's tag, which changes no result on this set;
+    - *news:* any entity; for a region, also a PLACE entity inside it, asked once per (region,
+      place) and cached (`src/llm/places.ts`);
+    - *gaming, science, other:* any entity, or a game, project, event or technology whose name
+      contains the topic as a word ("The Legend of Zelda: Tears of the Kingdom"); people and
+      organizations must be equal ("Zelda Williams" is not zelda).
   - *embedding:* cosine similarity between the item and the topic with the local
-    all-MiniLM-L6-v2 model, threshold 0.3 (not tuned on this set). The bot uses it only for
-    items Claude did not analyze (no key, or the budget is used up).
+    all-MiniLM-L6-v2 model, threshold 0.3 (not tuned on this set). The topic is embedded with
+    its other names and what topics of its type are about ("news, current affairs, politics,
+    society"). The bot uses it only for items Claude did not analyze (no key, or the budget is
+    used up).
 
-Claude's answers were recorded once with the real API (51 analyses and 16 place checks, $0.0053 in total) and are
+Claude's answers were recorded once with the real API (59 analyses, 9 topic classifications and 16 place checks, $0.0067 in total) and are
 replayed from `test/fixtures/llm`, so the numbers are reproducible without a key:
 
 ```bash
@@ -54,19 +64,19 @@ fails if Claude's scores drop.
 
 | Entities | precision | recall | F1 |
 |---|---|---|---|
-| heuristic | 10% | 76% | 18% |
+| heuristic | 10% | 75% | 17% |
 | Claude | 86% | 92% | 89% |
 
 | Relevance | precision | recall | F1 | accuracy |
 |---|---|---|---|---|
-| keyword | 71% | 78% | 74% | 61% |
-| Claude | 100% | 95% | 97% | 96% |
-| embedding | 93% | 73% | 82% | 76% |
+| keyword | 68% | 78% | 73% | 59% |
+| Claude | 100% | 95% | 98% | 97% |
+| embedding | 91% | 71% | 79% | 75% |
 
 - The heuristic finds most names but buries them in phrases ("Running SQLite", "browser with"),
   so 9 in 10 of its entities are noise.
-- Keyword matching lets 13 of the 14 look-alikes through.
-- Claude rejects all 14 look-alikes. Its two misses are k2 (Helm vs Kustomize) and y3 (FastAPI
+- Keyword matching lets 16 of the 17 look-alikes through.
+- Claude classifies all nine topics correctly and rejects all 17 look-alikes. Its two misses are k2 (Helm vs Kustomize) and y3 (FastAPI
   vs Django Ninja): it lists the tools but not Kubernetes or Python, which the items never name.
 - germany: when only technologies counted, Claude's judgement rejected every item about Germany.
   Counting entities kept those naming Germany; the place checks add those naming only a place
@@ -131,3 +141,11 @@ fails if Claude's scores drop.
 | g9 | germany | yes | Saxony-Anhalt's state parliament passes a contested police law | Saxony-Anhalt, Magdeburg |
 | g10 | germany | yes | Munich Airport gets approval for a third runway | Munich Airport, Bavaria |
 | g11 | germany | yes | Port of Hamburg reports record container volumes for November | Port of Hamburg, Hamburg, HHLA, Red Sea |
+| z1 | zelda | yes | Nintendo dates the next Legend of Zelda for Switch 2 | Nintendo, The Legend of Zelda, Nintendo Switch 2, Tears of the Kingdom |
+| z2 | zelda | yes | Speedrunner finishes Breath of the Wild in under 24 minutes | Breath of the Wild |
+| z3 | zelda | **no** | Zelda Williams to direct a horror film for A24 | Zelda Williams, A24, Vancouver |
+| z4 | zelda | **no** | Zelda's Pizzeria opens a second location in Austin | Zelda's Pizzeria, Austin |
+| j1 | jwst | yes | Webb telescope finds carbon dioxide in a distant exoplanet's atmosphere | James Webb Space Telescope, NASA, WASP-39b |
+| j2 | jwst | yes | JWST spots massive galaxies that formed earlier than models predict | JWST, NIRCam |
+| j3 | jwst | **no** | NASA delays the Artemis III Moon landing to 2028 | NASA, Artemis III, SpaceX, Starship |
+| j4 | jwst | **no** | JWST Logistics opens a warehouse near Columbus, Ohio | JWST Logistics, Columbus, Ohio |

@@ -7,6 +7,7 @@ import type { WindowOpt } from "../config/env.js";
 import { engagementLabel, sourceLabel } from "../core/engagement.js";
 import { loadStories, loadStoriesByIds, storySources, type Story, type StoryItem } from "../core/stories.js";
 import { getSnapshot, saveSnapshot, type Snapshot } from "../core/digestSnapshot.js";
+import { TOPIC_TYPE_LABELS, isTopicType, resolveTopic } from "../core/topicType.js";
 import { contentHash, unjudgedForTopic } from "../db/items.js";
 import { summarizeStory } from "../llm/storySummary.js";
 import { log } from "../util/logger.js";
@@ -150,7 +151,12 @@ export type DigestMessage = {
 export async function buildDigest(st: DigestState, opts: { buttons?: boolean; title?: string } = {}): Promise<DigestMessage> {
   const stories = await loadStories(st.topic, st.sources.length ? st.sources : undefined, st.window);
   const unchecked = await unjudgedForTopic(st.topic, stories.flatMap((s) => s.members.map((m) => m.id)));
-  const snap = await saveSnapshot({ topic: st.topic, sources: st.sources, window: st.window, title: opts.title ?? null }, stories, unchecked);
+  const { type } = await resolveTopic(st.topic);
+  const snap = await saveSnapshot(
+    { topic: st.topic, sources: st.sources, window: st.window, title: opts.title ?? null, topicType: type },
+    stories,
+    unchecked,
+  );
   return renderDigest(snap, stories, st.page, opts);
 }
 
@@ -193,6 +199,7 @@ async function renderDigest(snap: Snapshot, stories: Story[], requestedPage: num
       text: [
         `${stories.length} stories from ${articles} articles`,
         `window ${snap.window}`,
+        isTopicType(snap.topicType) ? `type ${TOPIC_TYPE_LABELS[snap.topicType]}` : null,
         snap.sources.length ? `sources ${snap.sources.join(", ")}` : "all sources",
         `page ${page + 1}/${pages}`,
         uncheckedCount ? `${uncheckedCount} not checked yet: Refresh shortly` : null,
