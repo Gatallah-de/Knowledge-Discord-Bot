@@ -15,7 +15,7 @@ const hashId = (parts: (string|number)[]) =>
   const items = await findRecentItems(topic, hoursBack, limit);
 
   const topicNodeId = hashId(["topic", topic.toLowerCase()]);
-  const nodes = [{ id: topicNodeId, label: topic.toLowerCase(), type: "TOPIC", attrs: { kind: "query" } }];
+  const nodes: Array<{ id: string; label: string; type: string; attrs?: Record<string, unknown> }> = [{ id: topicNodeId, label: topic.toLowerCase(), type: "TOPIC", attrs: { kind: "query" } }];
   const edges: Array<{ src: string; dst: string; relation: "MENTIONS" | "CO_OCCURS"; weight?: number }> = [];
 
   for (const it of items) {

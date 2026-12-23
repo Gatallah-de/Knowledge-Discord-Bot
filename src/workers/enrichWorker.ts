@@ -43,7 +43,7 @@ function strongEntity(text: string): boolean {
   // allow ProperCase words, ALLCAPS acronyms, and phrases with spaces/+/-
   if (/[A-Z][a-z0-9]+/.test(t)) return true;
   if (/^[A-Z0-9]{2,}$/.test(t)) return true;
-  if (/[ +\-]/.test(t)) return true;
+  if (/[ +-]/.test(t)) return true;
   // otherwise accept if it isn't purely common filler
   return !/^(would|consider|replacement|question|help|guide|tips)$/i.test(t);
 }

@@ -224,10 +224,10 @@ async function main() {
     log.info({ signal }, "shutdown");
     try {
       await client.destroy();
-    } catch {}
+    } catch { /* best-effort */ }
     try {
       await pool.end();
-    } catch {}
+    } catch { /* best-effort */ }
     process.exit(0);
   };
   process.on("SIGINT", () => shutdown("SIGINT"));

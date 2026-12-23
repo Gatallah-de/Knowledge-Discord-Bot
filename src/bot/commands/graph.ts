@@ -112,7 +112,7 @@ async function fetchTopicSubgraph(topic: string, maxNodes = 50, window?: WindowO
   const nodes: GNode[] = seedRows.map((r) => ({
     id: r.id,
     label: r.label,
-    weight: degree.get(r.id) ?? Number(r.deg) ?? 1,
+    weight: degree.get(r.id) ?? (Number(r.deg) || 1),
   }));
 
   const edges: GEdge[] = edgeRows.map((e) => ({
