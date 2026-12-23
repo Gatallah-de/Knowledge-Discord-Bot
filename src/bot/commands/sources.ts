@@ -1,50 +1,27 @@
 // src/bot/commands/sources.ts
-import {
-  SlashCommandBuilder,
-  type ChatInputCommandInteraction,
-} from "discord.js";
+import { SlashCommandBuilder, MessageFlags, type ChatInputCommandInteraction } from "discord.js";
 import { sourcesConfig } from "../../config/index.js";
 import { SOURCES } from "../../sources/index.js";
 
-export const data = new SlashCommandBuilder()
-  .setName("sources")
-  .setDescription("List available and enabled sources");
-
-function formatLine(key: string) {
-  const a = SOURCES.get(key);
-  if (!a) return `• \`${key}\``;
-  const rl = a.rateLimit?.maxPerMin ? ` (≤${a.rateLimit.maxPerMin}/min)` : "";
-  return `• \`${a.key}\` — **${a.displayName}**${rl}`;
-}
+export const data = new SlashCommandBuilder().setName("sources").setDescription("List available and enabled sources");
 
 export async function execute(i: ChatInputCommandInteraction) {
-  const enabled = (sourcesConfig.enabled ?? []).map(s => s.toLowerCase());
-  const allKeys = [...SOURCES.keys()];
-
-  if (allKeys.length === 0) {
-    await i.reply({
-      content: "No sources are registered.",
-      ephemeral: true,
-    });
-    return;
-  }
-
-  const enabledLines =
-    enabled.length > 0
-      ? enabled.filter(k => SOURCES.has(k)).map(formatLine).join("\n")
-      : "_none enabled in config_";
-
-  const availableLines = allKeys.map(formatLine).join("\n");
+  const enabled = new Set<string>(sourcesConfig.enabled);
+  const lines = [...SOURCES.values()].map(
+    (a) => `${enabled.has(a.key) ? "✅" : "▫️"} \`${a.key}\`: **${a.displayName}**`,
+  );
+  const feeds = sourcesConfig.rss.feeds.map((f) => `• ${f.name}`).join("\n");
 
   await i.reply({
     content: [
-      "**Enabled**",
-      enabledLines,
+      "**Sources** (✅ enabled)",
+      ...lines,
       "",
-      "**Available**",
-      availableLines,
+      `**RSS feeds** (${sourcesConfig.rss.feeds.length})`,
+      feeds || "_none configured_",
       "",
-      "Tip: set enabled sources in `config/sources.yml` (e.g. `enabled: [gnews, hn, reddit, github]`).",
+      "Configured in `src/config/sources.yml`.",
     ].join("\n"),
+    flags: MessageFlags.Ephemeral,
   });
 }

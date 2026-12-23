@@ -1,0 +1,54 @@
+{
+  "total_count": 2,
+  "incomplete_results": false,
+  "items": [
+    {
+      "id": 1504593201,
+      "name": "skyphone",
+      "full_name": "owner/skyphone",
+      "html_url": "https://github.com/owner/skyphone",
+      "description": "Talk to your Android phone: a single-binary Rust CLI that streams your phone screen to ChatGPT's Skydive realtime computer-use engine over WebRTC and executes voice or text commands in real time.",
+      "created_at": "2026-12-20T16:38:28Z",
+      "stargazers_count": 945,
+      "forks_count": 145,
+      "language": "Rust",
+      "topics": [
+        "adb",
+        "ai-agent",
+        "android",
+        "chatgpt",
+        "cli",
+        "computer-use",
+        "desktop-app",
+        "ios",
+        "mcp",
+        "rust",
+        "scrcpy",
+        "skydive",
+        "tauri",
+        "voice-control",
+        "webrtc"
+      ],
+      "owner": {
+        "login": "owner",
+        "type": "User"
+      }
+    },
+    {
+      "id": 1499919161,
+      "name": "jillclimb",
+      "full_name": "owner/jillclimb",
+      "html_url": "https://github.com/owner/jillclimb",
+      "description": "Experimental JavaScript engine written in 100% safe Rust without external dependencies. Supports versioned state snapshots.",
+      "created_at": "2026-12-16T23:25:31Z",
+      "stargazers_count": 848,
+      "forks_count": 57,
+      "language": "Rust",
+      "topics": [],
+      "owner": {
+        "login": "owner",
+        "type": "Organization"
+      }
+    }
+  ]
+}

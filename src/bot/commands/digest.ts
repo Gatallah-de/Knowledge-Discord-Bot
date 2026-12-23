@@ -12,15 +12,15 @@ import { publishIngest, ingestJobId, waitForIngest } from "../../queue/publish.j
 import { findTopItemsPaged } from "../../db/items.js";
 import { digestEmbed } from "../ui/embeds.js";
 import { sourcesConfig } from "../../config/index.js";
-import { CFG } from "../../config.js";
+import { env, type WindowOpt } from "../../config/env.js";
+import { engagementLabel, sourceLabel } from "../../core/engagement.js";
 
-type WindowOpt = "24h" | "7d" | "30d";
 const PAGE_SIZE = 6;
 
 // Pull allowed/defaults from central config
 const ALLOWED_SOURCES = (sourcesConfig.enabled ?? []).map(s => s.toLowerCase());
-const DEFAULT_SOURCES = (CFG.defaultSources ?? ["gnews"]).map(s => s.toLowerCase());
-const DEFAULT_WINDOW = (CFG.defaultWindow as WindowOpt) ?? "24h";
+const DEFAULT_SOURCES = (env.DEFAULT_SOURCES.length ? env.DEFAULT_SOURCES : ALLOWED_SOURCES).map(s => s.toLowerCase());
+const DEFAULT_WINDOW: WindowOpt = env.DEFAULT_WINDOW;
 
 /* ------------------ Helpers for tags & formatting ------------------ */
 function tierTag(score: number | null | undefined) {
@@ -30,16 +30,6 @@ function tierTag(score: number | null | undefined) {
   if (s >= 0.3) return "[New]";
   return "";
 }
-function sourceTag(src?: string) {
-  switch ((src ?? "").toLowerCase()) {
-    case "github": return "GitHub";
-    case "hn":
-    case "hackernews": return "HN";
-    case "reddit": return "Reddit";
-    case "gnews": return "Google News";
-    default: return "Web";
-  }
-}
 function ageTag(iso?: string | null) {
   if (!iso) return "unknown";
   const ms = Date.now() - new Date(iso).getTime();
@@ -48,13 +38,6 @@ function ageTag(iso?: string | null) {
   if (h < 24) return `${h}h ago`;
   const d = Math.floor(h / 24);
   return `${d}d ago`;
-}
-function engagementTag(source: string | undefined, engagement: any) {
-  const src = (source ?? "").toLowerCase();
-  if (src === "github" && engagement?.stars != null) return `${engagement.stars}★`;
-  if (src === "hn" && engagement?.score != null) return `${engagement.score} pts`;
-  if (src === "reddit" && engagement?.upvotes != null) return `${engagement.upvotes}↑`;
-  return null;
 }
 function truncate(text: string | null | undefined, max = 120) {
   const t = (text ?? "").trim();
@@ -89,8 +72,8 @@ export async function renderDigestEmbed(
             const meta = [
               tierTag(x.score),
               ageTag(x.published_at),
-              engagementTag(x.source, x.engagement),
-              sourceTag(x.source),
+              engagementLabel(x.source, x.engagement),
+              sourceLabel(x.source),
             ].filter(Boolean).join(" · ");
             return [`**${offset + idx + 1}.** [${title}](${x.url})`, `   · ${meta}`].join("\n");
           })
@@ -164,7 +147,7 @@ export const data = new SlashCommandBuilder()
   )
   .addStringOption(o =>
     o.setName("sources")
-      .setDescription(`Comma list: ${ALLOWED_SOURCES.join(", ") || "hn, github, reddit, gnews"}`)
+      .setDescription(`Comma list: ${ALLOWED_SOURCES.join(", ")}`)
       .setAutocomplete(true),
   );
 
