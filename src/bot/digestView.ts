@@ -1,0 +1,151 @@
+// src/bot/digestView.ts: a topic's digest as Discord messages, one story per entry.
+//
+// Shared by /digest, its Prev/Next/Refresh buttons and the posts to followed channels.
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
+import type { WindowOpt } from "../config/env.js";
+import { engagementLabel, sourceLabel } from "../core/engagement.js";
+import { loadStories, storySources, type Story, type StoryItem } from "../core/stories.js";
+import { contentHash } from "../db/items.js";
+import { summarizeStory } from "../llm/storySummary.js";
+import { log } from "../util/logger.js";
+
+export const STORIES_PER_PAGE = 5;
+const MAX_RELATED = 2;
+
+export function truncate(text: string | null | undefined, max: number): string {
+  const t = (text ?? "").replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/** Discord renders "[a](b)" as a link: keep brackets in titles from breaking it. */
+const linkText = (s: string) => s.replace(/[[\]]/g, "");
+
+export function ageLabel(iso: string | null | undefined, now = Date.now()): string | null {
+  if (!iso) return null;
+  const h = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 3.6e6));
+  if (h < 1) return "just now";
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
+
+function itemTitle(i: StoryItem): string {
+  return linkText(truncate(i.title ?? i.url, 110));
+}
+
+/** One story as a digest entry: headline, meta line, summary, and up to two related links. */
+export function formatStory(s: Story, n: number, summary: string | null, now = Date.now()): string {
+  const lead = s.lead;
+  const sources = storySources(s).map(sourceLabel);
+  const meta = [ageLabel(lead.published_at, now), engagementLabel(lead.source, lead.engagement), [...new Set(sources)].join(", ")]
+    .filter(Boolean)
+    .join(" · ");
+  const lines = [`**${n}. [${itemTitle(lead)}](${lead.url})**`, meta];
+  if (summary) lines.push(`> ${truncate(summary, 320)}`);
+  const related = s.members.slice(1, 1 + MAX_RELATED);
+  if (related.length) {
+    const more = s.members.length - 1 - related.length;
+    const links = related.map((r) => `[${itemTitle(r)}](${r.url}) (${sourceLabel(r.source)})`).join(" · ");
+    lines.push(`Also: ${links}${more > 0 ? ` and ${more} more` : ""}`);
+  }
+  return lines.join("\n");
+}
+
+/** Summary for a story: Claude's for multi-article stories, else the item's own. */
+async function storySummary(topic: string, s: Story): Promise<string | null> {
+  const own = s.lead.ai_summary ?? null;
+  if (s.members.length < 2) return own ?? (truncate(s.lead.summary, 240) || null);
+  try {
+    const combined = await summarizeStory(
+      topic,
+      s.members.map((m) => ({
+        source: m.source,
+        title: m.title,
+        text: m.ai_summary ?? m.summary,
+        contentHash: m.content_hash ?? contentHash({ title: m.title ?? "", summary: m.summary, url: m.url }),
+      })),
+    );
+    return combined ?? own;
+  } catch (err) {
+    log.warn({ err, topic }, "digest:story_summary_failed");
+    return own;
+  }
+}
+
+export type DigestState = { topic: string; sources: string[]; window: WindowOpt; page: number };
+
+export function digestCustomId(kind: "page" | "refresh", st: DigestState): string {
+  const enc = encodeURIComponent;
+  return ["digest", kind, enc(st.topic), enc(st.sources.join(",")), st.window, String(st.page)].join(":");
+}
+
+export function parseDigestCustomId(id: string): ({ kind: string } & DigestState) | null {
+  const [ns, kind, t, src, window, page] = id.split(":");
+  if (ns !== "digest" || !t || !window) return null;
+  return {
+    kind,
+    topic: decodeURIComponent(t),
+    sources: decodeURIComponent(src ?? "").split(",").filter(Boolean),
+    window: window as WindowOpt,
+    page: Math.max(0, parseInt(page ?? "0", 10) || 0),
+  };
+}
+
+export type DigestMessage = {
+  embed: EmbedBuilder;
+  components: ActionRowBuilder<ButtonBuilder>[];
+  stories: number;
+};
+
+export async function buildDigest(st: DigestState, opts: { buttons?: boolean; title?: string } = {}): Promise<DigestMessage> {
+  const stories = await loadStories(st.topic, st.sources.length ? st.sources : undefined, st.window);
+  const pages = Math.max(1, Math.ceil(stories.length / STORIES_PER_PAGE));
+  const page = Math.min(st.page, pages - 1);
+  const shown = stories.slice(page * STORIES_PER_PAGE, (page + 1) * STORIES_PER_PAGE);
+  const summaries = await Promise.all(shown.map((s) => storySummary(st.topic, s)));
+
+  const description = shown.length
+    ? shown.map((s, i) => formatStory(s, page * STORIES_PER_PAGE + i + 1, summaries[i])).join("\n\n")
+    : [
+        "_No stories yet._ A fresh ingest is queued: try **Refresh** in a minute,",
+        "or a longer window: `/digest topic:" + st.topic + " window:7d`.",
+      ].join("\n");
+
+  const articles = stories.reduce((n, s) => n + s.members.length, 0);
+  const embed = new EmbedBuilder()
+    .setTitle(opts.title ?? `Digest: ${st.topic}`)
+    .setColor(0x5865f2)
+    .setDescription(description.slice(0, 4096))
+    .setFooter({
+      text: [
+        `${stories.length} stories from ${articles} articles`,
+        `window ${st.window}`,
+        st.sources.length ? `sources ${st.sources.join(", ")}` : "all sources",
+        `page ${page + 1}/${pages}`,
+      ].join(" • "),
+    })
+    .setTimestamp(new Date());
+
+  const components: ActionRowBuilder<ButtonBuilder>[] = [];
+  if (opts.buttons !== false) {
+    const at = { ...st, page };
+    components.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(digestCustomId("page", { ...at, page: Math.max(0, page - 1) }) + (page > 0 ? "" : ":p"))
+          .setStyle(ButtonStyle.Secondary)
+          .setLabel("◀ Prev")
+          .setDisabled(page === 0),
+        new ButtonBuilder().setCustomId(digestCustomId("refresh", at)).setStyle(ButtonStyle.Secondary).setLabel("Refresh"),
+        new ButtonBuilder()
+          .setCustomId(digestCustomId("page", { ...at, page: Math.min(pages - 1, page + 1) }) + (page < pages - 1 ? "" : ":n"))
+          .setStyle(ButtonStyle.Secondary)
+          .setLabel("Next ▶")
+          .setDisabled(page >= pages - 1),
+      ),
+    );
+  }
+  return { embed, components, stories: stories.length };
+}

@@ -1,10 +1,10 @@
 // Record real Claude responses for the tests and the evaluation.
 //
 //   LLM_RECORD_DIR=test/fixtures/llm PG_URL=<scratch database> ANTHROPIC_API_KEY=... \
-//     npx tsx scripts/recordLlm.ts
+//     npx tsx scripts/recordLlm.ts [eval] [scenarios]     (default: both)
 //
-// Runs every evaluation item through the same analysis code the bot uses, with the client in
-// recording mode. Only request and response bodies are written: no headers, so no key.
+// Runs every evaluation item, and the scenarios in test/scenarios.ts, through the same code the
+// bot uses, with the client in recording mode. Only request and response bodies are written: no headers, so no key.
 // Use a scratch database: the run writes llm_calls and item_analyses rows.
 import "dotenv/config";
 import { readFileSync } from "node:fs";
@@ -14,17 +14,24 @@ import { runMigrations } from "../src/db/migrate.js";
 import { analyzeContent } from "../src/llm/analyze.js";
 import { spentThisMonthUsd } from "../src/llm/client.js";
 import { evalInputs } from "../src/eval/dataset.js";
+import { summarizeStory } from "../src/llm/storySummary.js";
+import { STORY_ARTICLES, STORY_TOPIC } from "../test/scenarios.js";
 
 if (!env.LLM_RECORD_DIR) throw new Error("Set LLM_RECORD_DIR (e.g. test/fixtures/llm)");
 if (!env.ANTHROPIC_API_KEY) throw new Error("Set ANTHROPIC_API_KEY");
 
 await runMigrations(pool);
 const items = evalInputs(JSON.parse(readFileSync("test/fixtures/eval/items.json", "utf8")));
+const parts = process.argv.slice(2);
+const want = (p: string) => parts.length === 0 || parts.includes(p);
 let n = 0;
-for (const it of items) {
+for (const it of want("eval") ? items : []) {
   const r = await analyzeContent(it.hash, it.input);
   n++;
   console.log(`${n}/${items.length} ${it.id}: ${r.status}`);
 }
-console.log(`recorded ${n} analyses into ${env.LLM_RECORD_DIR}; this month's spend in this database: $${(await spentThisMonthUsd()).toFixed(6)}`);
+if (want("scenarios")) {
+  console.log("story summary:", await summarizeStory(STORY_TOPIC, STORY_ARTICLES));
+}
+console.log(`recorded ${n} analyses (and the scenarios, if asked) into ${env.LLM_RECORD_DIR}; this month's spend in this database: $${(await spentThisMonthUsd()).toFixed(6)}`);
 await closePool();
