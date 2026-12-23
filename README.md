@@ -62,7 +62,7 @@ flowchart LR
   subgraph pipeline [Pipeline: BullMQ workers inside bot]
     direction LR
     ingest[ingest] --> enrich[enrich<br/>dedupe, analyze, embed] --> graph[build_graph]
-    maint[maintenance<br/>rescore, refresh follows] -.-> ingest
+    maint[maintenance<br/>rescore; prefetch follows every 3 h] -.-> ingest
     post[digest_post<br/>followed channels]
   end
 
@@ -119,6 +119,12 @@ flowchart LR
   with numbered citations.
 - **/follow** (`src/core/subscriptions.ts`): each subscription drives a daily job scheduler that posts the digest to
   its channel through the bot's REST API; startup reconciles schedulers with the table.
+- **Prefetch** (`src/workers/maintenanceWorker.ts`, `src/core/topicFetches.ts`): every `PREFETCH_EVERY_HOURS`
+  (default 3, on the hour: 00:00, 03:00, … UTC; must divide 24) each followed topic is fetched with its type's sources, and new items are
+  analyzed and judged right away. A fetch with all of a type's sources is recorded in `topic_fetches`; `/digest` on
+  a topic fetched within the interval (plus 30 minutes) answers at once from stored items, says how old they are
+  ("fetched 40 min ago"), and fetches anything newer in the background for **Refresh**. Otherwise it fetches and
+  waits, as before. The daily post always builds from stored items, so it is at most 3 hours behind.
 - **Scoring** (`src/core/scoring.ts`): a story is scored on its primary from all its copies: recency, best
   engagement, number of sources. The breakdown is stored in `score_details`. Recency decays, so a scheduled
   maintenance job rescores the last 30 days every `RESCORE_EVERY_MINUTES`.

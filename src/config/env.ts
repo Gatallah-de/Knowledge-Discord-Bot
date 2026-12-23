@@ -57,6 +57,13 @@ const EnvSchema = z.object({
   DASHBOARD_PASSWORD: optionalString,
   RESCORE_EVERY_MINUTES: z.coerce.number().int().min(0).max(1440).default(30),
   INGEST_MIN_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(86_400).default(600),
+  /** Followed topics are fetched (and their new items analyzed) every N hours on the hour, UTC; 0 = never. */
+  PREFETCH_EVERY_HOURS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .refine((h) => h === 0 || 24 % h === 0, "must divide 24 (1, 2, 3, 4, 6, 8, 12, 24) or be 0")
+    .default(3),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

@@ -7,7 +7,7 @@ import { enqueueEnrich, enqueueGraph, enqueueIngest } from "../queue/enqueue.js"
 import { followedTopics } from "../core/subscriptions.js";
 import { sourcesForTopic } from "../core/topicType.js";
 import { getQueue, makeWorker } from "../queue/client.js";
-import { JOBS, type MaintenanceJob } from "../queue/jobs.js";
+import { JOBS, type MaintenanceJob, type PrefetchJob, type RescoreJob } from "../queue/jobs.js";
 import { log } from "../util/logger.js";
 import { RELEVANCE_RULE_VERSION, scoreItemTopics } from "../embed/relevance.js";
 import { deleteOldSnapshots } from "../core/digestSnapshot.js";
@@ -15,18 +15,18 @@ import { deleteOldSnapshots } from "../core/digestSnapshot.js";
 /** Covers the longest digest window (30d). */
 const RESCORE_HOURS = 30 * 24;
 export const RESCORE_SCHEDULER_ID = "maintenance:rescore";
+export const PREFETCH_SCHEDULER_ID = "maintenance:prefetch";
 const BACKFILL_BATCH = 200;
 /** Re-judging needs no Claude call (it reads stored analyses), so a run can do many. */
 const REJUDGE_BATCH = 2000;
 
 /**
  * Rescore recent stories, then queue graph rebuilds for topics seen within the graph
- * window, so stories that aged out of it stop counting. Followed topics are re-ingested, so
- * their daily posts (and /ask) work from fresh, analyzed items.
+ * window, so stories that aged out of it stop counting.
  */
 export async function runMaintenance(
-  job: MaintenanceJob,
-): Promise<{ task: string; rescored: number; rejudged: number; graphs: number; ingests: number; backfilled: number }> {
+  job: RescoreJob,
+): Promise<{ task: string; rescored: number; rejudged: number; graphs: number; backfilled: number }> {
   const started = Date.now();
   const rescored = await rescoreRecent(job.hours ?? RESCORE_HOURS);
   // Enriched items judged by an older relevance rule: judge them again from their stored
@@ -51,32 +51,50 @@ export async function runMaintenance(
        AND created_at >= now() - interval '30 days' ORDER BY created_at DESC LIMIT ${BACKFILL_BATCH}`,
   );
   for (const r of missing.rows) await enqueueEnrich(r.id);
-  const followed = await followedTopics();
-  for (const topic of followed) await enqueueIngest({ topic, sources: await sourcesForTopic(topic), window: "24h" });
   const backfilled = missing.rows.length;
   const snapshotsDeleted = await deleteOldSnapshots();
   log.info(
-    { task: job.task, rescored, rejudged, graphs: rows.length, ingests: followed.length, backfilled, snapshotsDeleted, ms: Date.now() - started },
+    { task: job.task, rescored, rejudged, graphs: rows.length, backfilled, snapshotsDeleted, ms: Date.now() - started },
     "maintenance:done",
   );
-  return { task: job.task, rescored, rejudged, graphs: rows.length, ingests: followed.length, backfilled };
+  return { task: job.task, rescored, rejudged, graphs: rows.length, backfilled };
 }
 
+/**
+ * Fetch every followed topic with its type's sources. New items are analyzed and judged by
+ * the enrich workers right away, so the daily post and /digest find them ready.
+ */
+export async function runPrefetch(_job: PrefetchJob = { task: "prefetch" }): Promise<{ task: "prefetch"; ingests: number }> {
+  const followed = await followedTopics();
+  for (const topic of followed) await enqueueIngest({ topic, sources: await sourcesForTopic(topic), window: "24h" });
+  log.info({ topics: followed }, "prefetch:queued");
+  return { task: "prefetch", ingests: followed.length };
+}
+
+/** Cron pattern for every N hours on the hour (N divides 24; checked in env.ts). */
+export const prefetchPattern = (hours: number) => (hours >= 24 ? "0 0 * * *" : `0 */${hours} * * *`);
+
 /** Create, update or remove the recurring jobs to match the config (idempotent). */
-export async function syncMaintenanceSchedules(everyMinutes = env.RESCORE_EVERY_MINUTES): Promise<void> {
+export async function syncMaintenanceSchedules(
+  everyMinutes = env.RESCORE_EVERY_MINUTES,
+  prefetchEveryHours = env.PREFETCH_EVERY_HOURS,
+): Promise<void> {
   const q = getQueue(JOBS.MAINTENANCE);
-  if (everyMinutes <= 0) {
-    await q.removeJobScheduler(RESCORE_SCHEDULER_ID);
-    return;
+  const opts = { removeOnComplete: 50, removeOnFail: 50 };
+  if (everyMinutes <= 0) await q.removeJobScheduler(RESCORE_SCHEDULER_ID);
+  else {
+    const data: MaintenanceJob = { task: "rescore" };
+    await q.upsertJobScheduler(RESCORE_SCHEDULER_ID, { every: everyMinutes * 60_000 }, { name: "rescore", data, opts });
   }
-  const data: MaintenanceJob = { task: "rescore" };
-  await q.upsertJobScheduler(
-    RESCORE_SCHEDULER_ID,
-    { every: everyMinutes * 60_000 },
-    { name: "rescore", data, opts: { removeOnComplete: 50, removeOnFail: 50 } },
-  );
+  // On fixed UTC hours (00:00, 03:00, ... for 3), so a restart never moves the next run:
+  // `every` would count from when the scheduler was created.
+  if (prefetchEveryHours <= 0) await q.removeJobScheduler(PREFETCH_SCHEDULER_ID);
+  else {
+    const data: MaintenanceJob = { task: "prefetch" };
+    await q.upsertJobScheduler(PREFETCH_SCHEDULER_ID, { pattern: prefetchPattern(prefetchEveryHours), tz: "UTC" }, { name: "prefetch", data, opts });
+  }
 }
 
 export function startMaintenanceWorker() {
-  return makeWorker<MaintenanceJob>(JOBS.MAINTENANCE, ({ data }) => runMaintenance(data));
+  return makeWorker<MaintenanceJob>(JOBS.MAINTENANCE, ({ data }) => (data.task === "prefetch" ? runPrefetch(data) : runMaintenance(data)));
 }

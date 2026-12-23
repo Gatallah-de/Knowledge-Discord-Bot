@@ -8,6 +8,8 @@ import { engagementLabel, sourceLabel } from "../core/engagement.js";
 import { loadStories, loadStoriesByIds, storySources, type Story, type StoryItem } from "../core/stories.js";
 import { getSnapshot, saveSnapshot, type Snapshot } from "../core/digestSnapshot.js";
 import { TOPIC_TYPE_LABELS, isTopicType, resolveTopic } from "../core/topicType.js";
+import { fetchedAgo, lastFetch } from "../core/topicFetches.js";
+import { normalizeTopic } from "../core/topicMatch.js";
 import { contentHash, unjudgedForTopic } from "../db/items.js";
 import { summarizeStory } from "../llm/storySummary.js";
 import { log } from "../util/logger.js";
@@ -152,12 +154,20 @@ export async function buildDigest(st: DigestState, opts: { buttons?: boolean; ti
   const stories = await loadStories(st.topic, st.sources.length ? st.sources : undefined, st.window);
   const unchecked = await unjudgedForTopic(st.topic, stories.flatMap((s) => s.members.map((m) => m.id)));
   const { type } = await resolveTopic(st.topic);
+  const fetchedAt = st.sources.length ? null : await lastFetch(normalizeTopic(st.topic), st.window);
   const snap = await saveSnapshot(
-    { topic: st.topic, sources: st.sources, window: st.window, title: opts.title ?? null, topicType: type },
+    { topic: st.topic, sources: st.sources, window: st.window, title: opts.title ?? null, topicType: type, fetchedAt },
     stories,
     unchecked,
   );
   return renderDigest(snap, stories, st.page, opts);
+}
+
+/** "fetched 2 h ago", when the stories came from a fetch at least 5 minutes before the digest. */
+function fetchedLabel(snap: Snapshot): string | null {
+  if (!snap.fetchedAt) return null;
+  const age = snap.createdAt.getTime() - snap.fetchedAt.getTime();
+  return age >= 5 * 60_000 ? `fetched ${fetchedAgo(snap.fetchedAt, snap.createdAt.getTime())}` : null;
 }
 
 /** A page of a digest already shown, from its snapshot; null if the snapshot is gone. */
@@ -202,6 +212,7 @@ async function renderDigest(snap: Snapshot, stories: Story[], requestedPage: num
         isTopicType(snap.topicType) ? `type ${TOPIC_TYPE_LABELS[snap.topicType]}` : null,
         snap.sources.length ? `sources ${snap.sources.join(", ")}` : "all sources",
         `page ${page + 1}/${pages}`,
+        fetchedLabel(snap),
         uncheckedCount ? `${uncheckedCount} not checked yet: Refresh shortly` : null,
       ]
         .filter(Boolean)
