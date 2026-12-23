@@ -54,6 +54,9 @@ export async function retrieve(
      FROM items
      WHERE embedding IS NOT NULL AND duplicate_of IS NULL
        AND ($2::int IS NULL OR published_at IS NULL OR published_at >= now() - make_interval(days => $2::int))
+       -- not an item judged off-topic for every topic it was found for ("fans react to ...")
+       AND NOT (EXISTS (SELECT 1 FROM item_topics t WHERE t.item_id = items.id)
+                AND NOT EXISTS (SELECT 1 FROM item_topics t WHERE t.item_id = items.id AND t.relevant IS NOT FALSE))
        AND ($3::text IS NULL OR EXISTS (
              SELECT 1 FROM item_topics t WHERE t.item_id = items.id AND t.topic = $3 AND t.relevant IS NOT FALSE))
      ORDER BY embedding <=> $1::vector

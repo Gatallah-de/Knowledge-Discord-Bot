@@ -25,7 +25,8 @@ labelled as being about Kubernetes and Python although they never name them.
   - *heuristic / keyword:* what the bot did before M3: phrase extraction, and the topic word
     appearing in the title or text.
   - *Claude:* `claude-haiku-5-5` via `src/llm/analyze.ts`: typed entities, and the
-    technologies the item is about.
+    technologies the item is about. An item from a tag feed (DEV, Lobsters) for which Claude lists no
+    technologies at all keeps the feed's tag; this changes no result on this set.
   - *embedding:* cosine similarity between the item and the topic with the local
     all-MiniLM-L6-v2 model, threshold 0.3 (not tuned on this set). The bot uses it only for
     items Claude did not analyze (no key, or the budget is used up).

@@ -29,13 +29,22 @@ export function topicEmbedding(topic: string): Promise<number[]> {
   return v;
 }
 
+/**
+ * Sources that find items by a tag equal to the topic (DEV's and Lobsters' tag feeds): the
+ * author or moderators already said the item is about the topic.
+ */
+export const TAG_FEED_SOURCES = new Set(["devto", "lobsters"]);
+
 export function judgeRelevance(
   topic: string,
-  signals: { technologies: string[] | null; similarity: number | null },
+  signals: { technologies: string[] | null; similarity: number | null; fromTagFeed?: boolean },
 ): boolean | null {
   if (signals.technologies) {
     const matches = topicMatcher(topic);
-    return signals.technologies.some((t) => matches(t));
+    if (signals.technologies.some((t) => matches(t))) return true;
+    // No technologies at all usually means too little text to tell (a DEV title alone);
+    // a tag feed's own tag then decides. Look-alikes come from search, not tag feeds.
+    return signals.technologies.length === 0 && signals.fromTagFeed === true;
   }
   if (signals.similarity != null) return signals.similarity >= SIMILARITY_THRESHOLD;
   return null; // unknown: shown
@@ -43,8 +52,8 @@ export function judgeRelevance(
 
 /** Recompute item_topics.relevance/relevant for one item (all its topics, or one). */
 export async function scoreItemTopics(itemId: string, onlyTopic?: string): Promise<void> {
-  const { rows } = await pool.query<{ topic: string; technologies: string[] | null; embedding: string | null }>(
-    `SELECT t.topic, i.technologies, i.embedding::text AS embedding
+  const { rows } = await pool.query<{ topic: string; source: string; technologies: string[] | null; embedding: string | null }>(
+    `SELECT t.topic, i.source, i.technologies, i.embedding::text AS embedding
      FROM item_topics t JOIN items i ON i.id = t.item_id
      WHERE t.item_id = $1 AND ($2::text IS NULL OR t.topic = $2)`,
     [itemId, onlyTopic ? normalizeTopic(onlyTopic) : null],
@@ -55,6 +64,7 @@ export async function scoreItemTopics(itemId: string, onlyTopic?: string): Promi
     const relevant = judgeRelevance(r.topic, {
       technologies: r.technologies,
       similarity: getEmbedder().semantic ? similarity : null,
+      fromTagFeed: TAG_FEED_SOURCES.has(r.source),
     });
     await pool.query("UPDATE item_topics SET relevance = $3, relevant = $4 WHERE item_id = $1 AND topic = $2", [
       itemId,

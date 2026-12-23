@@ -86,7 +86,8 @@ flowchart LR
   twice. Before every call the month's spend (ledger: `llm_calls`) plus the call's worst case must stay under
   `LLM_MONTHLY_BUDGET_USD`; past it, or without a key, the bot falls back to a heuristic extractor.
 - **Relevance** (`src/embed`): an item stays in a topic's digest if Claude lists the topic among its technologies,
-  or, for items Claude did not analyze, if its embedding is close enough to the topic's. Embeddings are computed
+  or, for items Claude did not analyze, if its embedding is close enough to the topic's. Items from a tag feed (DEV,
+  Lobsters) for which Claude lists no technologies at all (usually a bare title) keep the feed's tag. Embeddings are computed
   in-process (no API, no cost) and stored with pgvector.
 - **Stories** (`src/core/stories.ts`): a digest groups articles about the same thing (embedding similarity ≥ 0.55,
   measured: same-story pairs 0.57–0.82, related ones 0.26–0.43). A story with several articles gets one Claude
