@@ -15,7 +15,8 @@ import { analyzeContent } from "../src/llm/analyze.js";
 import { spentThisMonthUsd } from "../src/llm/client.js";
 import { evalInputs } from "../src/eval/dataset.js";
 import { summarizeStory } from "../src/llm/storySummary.js";
-import { STORY_ARTICLES, STORY_TOPIC } from "../test/scenarios.js";
+import { answerQuestion } from "../src/llm/ask.js";
+import { ASK_OFF_TOPIC, ASK_QUESTION, ASK_SOURCES, STORY_ARTICLES, STORY_TOPIC } from "../test/scenarios.js";
 
 if (!env.LLM_RECORD_DIR) throw new Error("Set LLM_RECORD_DIR (e.g. test/fixtures/llm)");
 if (!env.ANTHROPIC_API_KEY) throw new Error("Set ANTHROPIC_API_KEY");
@@ -32,6 +33,7 @@ for (const it of want("eval") ? items : []) {
 }
 if (want("scenarios")) {
   console.log("story summary:", await summarizeStory(STORY_TOPIC, STORY_ARTICLES));
+  for (const q of [ASK_QUESTION, ASK_OFF_TOPIC]) console.log("ask:", JSON.stringify(await answerQuestion(q, ASK_SOURCES)));
 }
 console.log(`recorded ${n} analyses (and the scenarios, if asked) into ${env.LLM_RECORD_DIR}; this month's spend in this database: $${(await spentThisMonthUsd()).toFixed(6)}`);
 await closePool();

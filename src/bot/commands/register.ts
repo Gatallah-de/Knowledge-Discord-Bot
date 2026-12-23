@@ -10,6 +10,7 @@ import * as sources from "./sources.js";
 import * as inspect from "./inspect.js";
 import * as graph from "./graph.js";
 import * as entities from "./entities.js";
+import * as ask from "./ask.js";
 
 import type { SlashCommandModule } from "./_types.js";
 
@@ -21,6 +22,7 @@ const modules: Record<string, SlashCommandModule> = {
   inspect,
   graph,
   entities,
+  ask,
 };
 
 type SlashJSON = ReturnType<SlashCommandBuilder["toJSON"]>;
