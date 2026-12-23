@@ -4,13 +4,15 @@ How well the bot tells what an item is about, measured on a small hand-labelled 
 
 ## The set
 
-40 synthetic items (`test/fixtures/eval/items.json`), written for this project in the style of
-the bot's sources. They are not real articles. They cover six topics: react, rust, kubernetes,
-postgresql, python and webassembly. 11 are deliberate look-alikes that share the topic's word
-but are not about the software ("markets react", "rust on cars", "a python in Florida").
+48 synthetic items (`test/fixtures/eval/items.json`), written for this project in the style of
+the bot's sources. They are not real articles. They cover six software topics (react, rust,
+kubernetes, postgresql, python, webassembly) and one that isn't software, germany, since a
+digest can be asked for any topic. 14 are deliberate look-alikes that share the topic's word
+but are not about it ("markets react", "rust on cars", "a python in Florida", "a town called
+New Germany").
 
 Each item is labelled with:
-- **about the topic?** Is it about the topic as a software technology?
+- **about the topic?** Is it about the topic: the software technology, or for germany, the country?
 - **entities:** the named things a reader would expect in the entity graph.
 
 The labels are mine (drafted by Claude Code) and are open to argument: k2 and y3 below are
@@ -20,18 +22,21 @@ labelled as being about Kubernetes and Python although they never name them.
 
 - **Entities:** micro-averaged precision and recall against the labels. Names match ignoring
   case and punctuation ("Node.js" = "nodejs"), with no partial credit.
-- **Relevance:** precision and recall of "about the topic", plus accuracy over all 40 items.
+- **Relevance:** precision and recall of "about the topic", plus accuracy over all 48 items.
 - **Approaches compared:**
   - *heuristic / keyword:* what the bot did before M3: phrase extraction, and the topic word
     appearing in the title or text.
   - *Claude:* `claude-haiku-5-5` via `src/llm/analyze.ts`: typed entities, and the
-    technologies the item is about. An item from a tag feed (DEV, Lobsters) for which Claude lists no
-    technologies at all keeps the feed's tag; this changes no result on this set.
+    technologies the item is about. An item is about the topic if the topic is among its
+    technologies, or is one of its other entities (a place, organization, person, product or
+    event; TECH entities are left to the technologies, which leave out passing mentions). An item
+    from a tag feed (DEV, Lobsters) for which Claude lists no technologies at all keeps the
+    feed's tag; this changes no result on this set.
   - *embedding:* cosine similarity between the item and the topic with the local
     all-MiniLM-L6-v2 model, threshold 0.3 (not tuned on this set). The bot uses it only for
     items Claude did not analyze (no key, or the budget is used up).
 
-Claude's answers were recorded once with the real API (40 calls, $0.0036 in total) and are
+Claude's answers were recorded once with the real API (48 calls, $0.0045 in total) and are
 replayed from `test/fixtures/llm`, so the numbers are reproducible without a key:
 
 ```bash
@@ -46,22 +51,27 @@ fails if Claude's scores drop.
 
 | Entities | precision | recall | F1 |
 |---|---|---|---|
-| heuristic | 10% | 74% | 18% |
-| Claude | 85% | 91% | 88% |
+| heuristic | 11% | 77% | 18% |
+| Claude | 86% | 93% | 89% |
 
 | Relevance | precision | recall | F1 | accuracy |
 |---|---|---|---|---|
-| keyword | 71% | 86% | 78% | 65% |
-| Claude | 100% | 93% | 96% | 95% |
-| embedding | 86% | 86% | 86% | 80% |
+| keyword | 71% | 85% | 77% | 65% |
+| Claude | 100% | 91% | 95% | 94% |
+| embedding | 93% | 79% | 86% | 81% |
 
 - The heuristic finds most names but buries them in phrases ("Running SQLite", "browser with"),
   so 9 in 10 of its entities are noise.
-- Keyword matching lets every look-alike through: all 11 are counted as on-topic.
-- Claude rejects all 11 look-alikes. Its two misses are k2 (Helm vs Kustomize) and y3 (FastAPI
-  vs Django Ninja): it lists the tools but not Kubernetes or Python, which the items never name.
+- Keyword matching lets 13 of the 14 look-alikes through.
+- Claude rejects all 14 look-alikes. Its three misses are k2 (Helm vs Kustomize) and y3 (FastAPI
+  vs Django Ninja), where it lists the tools but not Kubernetes or Python, which the items never
+  name, and g5 (Berlin's rent cap), which names Berlin but not Germany.
+- germany: before entities counted, Claude's judgement rejected all 5 items about Germany (none
+  is about a technology), so a digest for it showed nothing once the items were analyzed. Now 4
+  of 5 are kept.
 - Embeddings are a reasonable fallback, but a fixed threshold is blunt: short items about WASI
-  or pgvector score low, and "rust on cars" scores 0.40.
+  or pgvector score low, and "rust on cars" scores 0.40. Topics are embedded as software topics,
+  so news about Germany scores low too (g3, g4, g5 at 0.26).
 
 ## Labelled items
 
@@ -107,3 +117,11 @@ fails if Claude's scores drop.
 | w3 | webassembly | yes | The WASI 0.3 preview adds native async | WASI, WebAssembly, component model |
 | w4 | webassembly | yes | bytecodealliance/wasmtime: a fast and secure runtime for WebAssembly | Wasmtime, Bytecode Alliance, WebAssembly, WASI |
 | w5 | webassembly | yes | Figma explains how it cut load times by moving the renderer to Wasm | Figma, WebAssembly, C++ |
+| g1 | germany | yes | Germany's Bundestag passes the 2027 federal budget after a late-night vote | Germany, Bundestag, CDU |
+| g2 | germany | yes | Thales opens a sovereign cloud region in Germany for public-sector customers | Thales, Germany, Frankfurt |
+| g3 | germany | yes | Rail strike halts most long-distance trains across Germany | Germany, GDL, Deutsche Bahn, Munich, Hamburg |
+| g4 | germany | yes | Germany awards 2.2 GW in its latest solar tender | Germany, Federal Network Agency |
+| g5 | germany | yes | Berlin extends its rent cap to new-build flats | Berlin |
+| g6 | germany | **no** | An East Germany-themed bar opens in Brooklyn | Brooklyn, Williamsburg, East Germany |
+| g7 | germany | **no** | New Germany, Minnesota, votes to replace its 1950s water tower | New Germany, Minnesota |
+| g8 | germany | **no** | German shepherd adoptions rise at Texas shelters | Texas, Houston, Austin |

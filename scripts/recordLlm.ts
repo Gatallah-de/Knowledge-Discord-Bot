@@ -1,7 +1,7 @@
 // Record real Claude responses for the tests and the evaluation.
 //
 //   LLM_RECORD_DIR=test/fixtures/llm PG_URL=<scratch database> ANTHROPIC_API_KEY=... \
-//     npx tsx scripts/recordLlm.ts [eval] [scenarios]     (default: both)
+//     npx tsx scripts/recordLlm.ts [eval] [scenarios] [--topic <topic>]     (default: both, every topic)
 //
 // Runs every evaluation item, and the scenarios in test/scenarios.ts, through the same code the
 // bot uses, with the client in recording mode. Only request and response bodies are written: no headers, so no key.
@@ -23,13 +23,18 @@ if (!env.ANTHROPIC_API_KEY) throw new Error("Set ANTHROPIC_API_KEY");
 
 await runMigrations(pool);
 const items = evalInputs(JSON.parse(readFileSync("test/fixtures/eval/items.json", "utf8")));
-const parts = process.argv.slice(2);
+const args = process.argv.slice(2);
+// --topic <t>: record only the evaluation items for that topic (new items, without re-recording the rest).
+const ti = args.indexOf("--topic");
+const onlyTopic = ti >= 0 ? args[ti + 1] : undefined;
+const parts = args.filter((a, i) => a !== "--topic" && i !== ti + 1);
 const want = (p: string) => parts.length === 0 || parts.includes(p);
+const evalItems = items.filter((it) => !onlyTopic || it.item.topic === onlyTopic);
 let n = 0;
-for (const it of want("eval") ? items : []) {
+for (const it of want("eval") ? evalItems : []) {
   const r = await analyzeContent(it.hash, it.input);
   n++;
-  console.log(`${n}/${items.length} ${it.id}: ${r.status}`);
+  console.log(`${n}/${evalItems.length} ${it.id}: ${r.status}`);
 }
 if (want("scenarios")) {
   console.log("story summary:", await summarizeStory(STORY_TOPIC, STORY_ARTICLES));

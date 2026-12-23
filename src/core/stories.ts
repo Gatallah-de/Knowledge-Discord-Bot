@@ -56,18 +56,32 @@ export async function loadStories(
   poolSize = 60,
 ): Promise<Story[]> {
   const { items } = await findTopItemsPaged(topic, poolSize, 0, sources, window);
+  return clusterStories(await withCopies(items));
+}
+
+/** Items as story members: their embedding, and the other sources that carried the same URL. */
+async function withCopies(items: Item[]): Promise<StoryItem[]> {
   if (!items.length) return [];
-  const ids = items.map((i) => i.id);
   const copies = await pool.query<{ primary_id: string; sources: string[] }>(
     `SELECT duplicate_of AS primary_id, array_agg(DISTINCT source) AS sources
      FROM items WHERE duplicate_of = ANY($1) GROUP BY duplicate_of`,
-    [ids],
+    [items.map((i) => i.id)],
   );
   const copyMap = new Map(copies.rows.map((r) => [r.primary_id, r.sources]));
-  const storyItems: StoryItem[] = items.map((i) => ({
-    ...i,
-    vec: parseVec(i.embedding),
-    copy_sources: copyMap.get(i.id) ?? [],
-  }));
-  return clusterStories(storyItems);
+  return items.map((i) => ({ ...i, vec: parseVec(i.embedding), copy_sources: copyMap.get(i.id) ?? [] }));
+}
+
+/**
+ * Stories exactly as grouped before (lead first), from their item ids: what a digest snapshot
+ * showed, whatever was collected or judged since. Items deleted since are left out.
+ */
+export async function loadStoriesByIds(groups: string[][]): Promise<Story[]> {
+  const ids = [...new Set(groups.flat())];
+  if (!ids.length) return [];
+  const { rows } = await pool.query<Item>("SELECT * FROM items WHERE id = ANY($1)", [ids]);
+  const byId = new Map((await withCopies(rows)).map((i) => [i.id, i]));
+  return groups
+    .map((g) => g.map((id) => byId.get(id)).filter((i): i is StoryItem => !!i))
+    .filter((members) => members.length > 0)
+    .map((members) => ({ lead: members[0], members }));
 }

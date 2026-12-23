@@ -22,8 +22,8 @@ afterAll(async () => {
 });
 
 describe("evaluation set", () => {
-  it("covers 40 labelled items", () => {
-    expect(result.items).toBe(40);
+  it("covers 48 labelled items", () => {
+    expect(result.items).toBe(48);
   });
 
   it("Claude extracts entities far better than the heuristic", () => {
@@ -31,7 +31,7 @@ describe("evaluation set", () => {
     expect(result.entities.llm.f1).toBeGreaterThan(result.entities.heuristic.f1 + 0.4);
   });
 
-  it("Claude's technologies judge relevance better than keyword matching", () => {
+  it("Claude's analysis judges relevance better than keyword matching", () => {
     expect(result.relevance.llm.accuracy).toBeGreaterThanOrEqual(0.9);
     expect(result.relevance.llm.precision).toBe(1);
     expect(result.relevance.llm.accuracy).toBeGreaterThan(result.relevance.keyword.accuracy + 0.2);

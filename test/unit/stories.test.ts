@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clusterStories, storySources, type StoryItem } from "../../src/core/stories.js";
-import { digestCustomId, formatStory, parseDigestCustomId, truncate } from "../../src/bot/digestView.js";
+import { digestCustomId, formatStory, parseDigestCustomId, truncate, truncateSentences } from "../../src/bot/digestView.js";
 
 const unit = (...xs: number[]) => {
   const n = Math.hypot(...xs);
@@ -56,12 +56,58 @@ describe("formatStory", () => {
   });
 });
 
+describe("truncateSentences", () => {
+  const text = "React 20 ships a compiler. It removes most useMemo calls! Is that safe? Meta says yes.";
+
+  it("keeps the whole sentences that fit", () => {
+    expect(truncateSentences(text, 200)).toBe(text);
+    expect(truncateSentences(text, 60)).toBe("React 20 ships a compiler. It removes most useMemo calls!");
+    expect(truncateSentences(text, 30)).toBe("React 20 ships a compiler.");
+  });
+
+  it("doesn't take abbreviations or version numbers for the end of a sentence", () => {
+    const t = "Tools, e.g. bundlers, now support v1.2 of the spec. A second sentence follows here.";
+    expect(truncateSentences(t, 60)).toBe("Tools, e.g. bundlers, now support v1.2 of the spec.");
+  });
+
+  it("keeps a closing quote with its sentence", () => {
+    expect(truncateSentences('The team said "it is ready." Later they added more detail.', 40)).toBe('The team said "it is ready."');
+  });
+
+  it("cuts at a word, with an ellipsis, only when the first sentence is too long", () => {
+    expect(truncateSentences("One very long sentence without any end in sight at all", 20)).toBe("One very long…");
+  });
+});
+
+describe("formatStory summaries", () => {
+  it("end at a sentence boundary instead of mid-sentence", () => {
+    const sentence = "This sentence is exactly sixty characters long, more or less.";
+    const summary = Array.from({ length: 8 }, () => sentence).join(" ");
+    const item = { id: "a", source: "hn", url: "https://x.example", title: "T", engagement: null, published_at: null, copy_sources: [], vec: null };
+    const out = formatStory({ lead: item as never, members: [item as never] }, 1, summary);
+    const quoted = out.split("\n").find((l) => l.startsWith("> "))!;
+    expect(quoted.endsWith("more or less.")).toBe(true);
+    expect(quoted.length).toBeLessThanOrEqual(322);
+  });
+});
+
 describe("digest button ids", () => {
-  it("round-trip and stay within Discord's 100 characters", () => {
-    const st = { topic: "machine learning", sources: ["hn", "devto", "lobsters"], window: "7d" as const, page: 3 };
-    const id = digestCustomId("page", st);
+  it("carry the snapshot and the page, and stay within Discord's 100 characters", () => {
+    const id = digestCustomId("page", "AbC-123_xyz0", 3);
     expect(id.length).toBeLessThanOrEqual(100);
-    expect(parseDigestCustomId(id)).toEqual({ kind: "page", ...st });
+    expect(parseDigestCustomId(id)).toEqual({ kind: "page", snapshot: "AbC-123_xyz0", page: 3 });
+    expect(parseDigestCustomId(digestCustomId("page", "AbC-123_xyz0", 0, ":p"))).toEqual({ kind: "page", snapshot: "AbC-123_xyz0", page: 0 });
     expect(parseDigestCustomId("graph:x")).toBeNull();
+  });
+
+  it("still read the buttons of messages posted before snapshots", () => {
+    expect(parseDigestCustomId("digest:page:machine%20learning:hn%2Cdevto:7d:3")).toEqual({
+      kind: "page",
+      legacy: { topic: "machine learning", sources: ["hn", "devto"], window: "7d", page: 3 },
+    });
+    expect(parseDigestCustomId("digest:page:react::24h:0:p")).toEqual({
+      kind: "page",
+      legacy: { topic: "react", sources: [], window: "24h", page: 0 },
+    });
   });
 });

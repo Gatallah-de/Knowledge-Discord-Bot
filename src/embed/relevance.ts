@@ -1,8 +1,10 @@
-// src/embed/relevance.ts: is an item about a topic, as a software technology?
+// src/embed/relevance.ts: is an item about a topic?
 //
 // Keyword matching can't tell "React 20 ships a compiler" from "Stock markets react to a rate
-// cut". Two better signals, measured on the evaluation set (docs/EVAL.md):
-// - technologies: what Claude says the item is about (when the item was analyzed by Claude)
+// cut". Better signals, measured on the evaluation set (docs/EVAL.md):
+// - technologies: the software Claude says the item is about (when Claude analyzed the item)
+// - entities: the other named things Claude says it is about (places, organizations, people,
+//   products, events), so topics that aren't software ("germany", "nasa") work too
 // - similarity: cosine similarity between the item's embedding and the topic's
 import { pool } from "../db/pg.js";
 import { normalizeTopic, topicMatcher, topicTerms } from "../core/topicMatch.js";
@@ -35,13 +37,30 @@ export function topicEmbedding(topic: string): Promise<number[]> {
  */
 export const TAG_FEED_SOURCES = new Set(["devto", "lobsters"]);
 
+/**
+ * Bump when judgeRelevance changes: maintenance re-judges items judged by an older rule
+ * (item_topics.judged_with), so stored digests follow the new rule.
+ */
+export const RELEVANCE_RULE_VERSION = "relevance-v2";
+
+export type Entity = { text: string; type: string };
+
+/** A named thing Claude says the item is about, other than a technology, is the topic. */
+function entityMatches(topic: string, entities: Entity[] | null | undefined): boolean {
+  if (!entities?.length) return false;
+  const t = normalizeTopic(topic);
+  // TECH entities are left to `technologies`, which leaves out passing mentions.
+  return entities.some((e) => e.type !== "TECH" && normalizeTopic(e.text) === t);
+}
+
 export function judgeRelevance(
   topic: string,
-  signals: { technologies: string[] | null; similarity: number | null; fromTagFeed?: boolean },
+  signals: { technologies: string[] | null; similarity: number | null; fromTagFeed?: boolean; entities?: Entity[] | null },
 ): boolean | null {
   if (signals.technologies) {
     const matches = topicMatcher(topic);
     if (signals.technologies.some((t) => matches(t))) return true;
+    if (entityMatches(topic, signals.entities)) return true;
     // No technologies at all usually means too little text to tell (a DEV title alone);
     // a tag feed's own tag then decides. Look-alikes come from search, not tag feeds.
     return signals.technologies.length === 0 && signals.fromTagFeed === true;
@@ -52,8 +71,15 @@ export function judgeRelevance(
 
 /** Recompute item_topics.relevance/relevant for one item (all its topics, or one). */
 export async function scoreItemTopics(itemId: string, onlyTopic?: string): Promise<void> {
-  const { rows } = await pool.query<{ topic: string; source: string; technologies: string[] | null; embedding: string | null }>(
-    `SELECT t.topic, i.source, i.technologies, i.embedding::text AS embedding
+  const { rows } = await pool.query<{
+    topic: string;
+    source: string;
+    technologies: string[] | null;
+    entities: Entity[] | null;
+    embedding: string | null;
+  }>(
+    `SELECT t.topic, i.source, i.technologies, i.embedding::text AS embedding,
+            CASE WHEN i.analysis_source = 'llm' THEN i.entities END AS entities
      FROM item_topics t JOIN items i ON i.id = t.item_id
      WHERE t.item_id = $1 AND ($2::text IS NULL OR t.topic = $2)`,
     [itemId, onlyTopic ? normalizeTopic(onlyTopic) : null],
@@ -65,13 +91,12 @@ export async function scoreItemTopics(itemId: string, onlyTopic?: string): Promi
       technologies: r.technologies,
       similarity: getEmbedder().semantic ? similarity : null,
       fromTagFeed: TAG_FEED_SOURCES.has(r.source),
+      entities: Array.isArray(r.entities) ? r.entities : null,
     });
-    await pool.query("UPDATE item_topics SET relevance = $3, relevant = $4 WHERE item_id = $1 AND topic = $2", [
-      itemId,
-      r.topic,
-      similarity,
-      relevant,
-    ]);
+    await pool.query(
+      "UPDATE item_topics SET relevance = $3, relevant = $4, judged_with = $5 WHERE item_id = $1 AND topic = $2",
+      [itemId, r.topic, similarity, relevant, RELEVANCE_RULE_VERSION],
+    );
   }
 }
 

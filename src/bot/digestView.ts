@@ -1,11 +1,13 @@
 // src/bot/digestView.ts: a topic's digest as Discord messages, one story per entry.
 //
-// Shared by /digest, its Prev/Next/Refresh buttons and the posts to followed channels.
+// Shared by /digest, its Prev/Next/Refresh buttons and the posts to followed channels. A
+// digest's result set is saved as a snapshot when it is first shown; Prev/Next page within it.
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
 import type { WindowOpt } from "../config/env.js";
 import { engagementLabel, sourceLabel } from "../core/engagement.js";
-import { loadStories, storySources, type Story, type StoryItem } from "../core/stories.js";
-import { contentHash } from "../db/items.js";
+import { loadStories, loadStoriesByIds, storySources, type Story, type StoryItem } from "../core/stories.js";
+import { getSnapshot, saveSnapshot, type Snapshot } from "../core/digestSnapshot.js";
+import { contentHash, unjudgedForTopic } from "../db/items.js";
 import { summarizeStory } from "../llm/storySummary.js";
 import { log } from "../util/logger.js";
 
@@ -18,6 +20,24 @@ export function truncate(text: string | null | undefined, max: number): string {
   const cut = t.slice(0, max - 1);
   const space = cut.lastIndexOf(" ");
   return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/**
+ * Text that fits in max characters, ending at a sentence boundary: the whole sentences that
+ * fit. Only if not even the first sentence fits is it cut at a word, with "…".
+ */
+export function truncateSentences(text: string | null | undefined, max: number): string {
+  const t = (text ?? "").replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  // A sentence ends at . ! ? (optionally closed by a quote or bracket) before a space and a
+  // capital, digit or quote: "e.g. this" and "v1.2" don't end one.
+  const end = /[.!?]["'”’)\]]?(?= +["'“‘(]?[\p{Lu}\p{N}])/gu;
+  let cut = 0;
+  for (const m of t.slice(0, max + 1).matchAll(end)) {
+    const at = m.index + m[0].length;
+    if (at <= max) cut = at;
+  }
+  return cut > 0 ? t.slice(0, cut) : truncate(t, max);
 }
 
 /** Discord renders "[a](b)" as a link: keep brackets in titles from breaking it. */
@@ -36,14 +56,19 @@ function itemTitle(i: StoryItem): string {
 }
 
 /** One story as a digest entry: headline, meta line, summary, and up to two related links. */
-export function formatStory(s: Story, n: number, summary: string | null, now = Date.now()): string {
+export function formatStory(s: Story, n: number, summary: string | null, now = Date.now(), unchecked = false): string {
   const lead = s.lead;
   const sources = storySources(s).map(sourceLabel);
-  const meta = [ageLabel(lead.published_at, now), engagementLabel(lead.source, lead.engagement), [...new Set(sources)].join(", ")]
+  const meta = [
+    ageLabel(lead.published_at, now),
+    engagementLabel(lead.source, lead.engagement),
+    [...new Set(sources)].join(", "),
+    unchecked ? UNCHECKED_LABEL : null,
+  ]
     .filter(Boolean)
     .join(" · ");
   const lines = [`**${n}. [${itemTitle(lead)}](${lead.url})**`, meta];
-  if (summary) lines.push(`> ${truncate(summary, 320)}`);
+  if (summary) lines.push(`> ${truncateSentences(summary, 320)}`);
   const related = s.members.slice(1, 1 + MAX_RELATED);
   if (related.length) {
     const more = s.members.length - 1 - related.length;
@@ -56,7 +81,7 @@ export function formatStory(s: Story, n: number, summary: string | null, now = D
 /** Summary for a story: Claude's for multi-article stories, else the item's own. */
 async function storySummary(topic: string, s: Story): Promise<string | null> {
   const own = s.lead.ai_summary ?? null;
-  if (s.members.length < 2) return own ?? (truncate(s.lead.summary, 240) || null);
+  if (s.members.length < 2) return own ?? (truncateSentences(s.lead.summary, 240) || null);
   try {
     const combined = await summarizeStory(
       topic,
@@ -74,78 +99,127 @@ async function storySummary(topic: string, s: Story): Promise<string | null> {
   }
 }
 
+/** Shown on a story whose relevance Claude hadn't judged yet when the digest was taken. */
+export const UNCHECKED_LABEL = "⏳ not checked yet";
+
 export type DigestState = { topic: string; sources: string[]; window: WindowOpt; page: number };
 
-export function digestCustomId(kind: "page" | "refresh", st: DigestState): string {
-  const enc = encodeURIComponent;
-  return ["digest", kind, enc(st.topic), enc(st.sources.join(",")), st.window, String(st.page)].join(":");
+/**
+ * A button's custom id: the snapshot it pages through and the page it shows. A disabled
+ * button gets a suffix, so Prev and Next never share an id (Discord requires unique ids).
+ */
+export function digestCustomId(kind: "page" | "refresh", snapshot: string, page: number, suffix = ""): string {
+  return ["digest", kind, snapshot, String(page)].join(":") + suffix;
 }
 
-export function parseDigestCustomId(id: string): ({ kind: string } & DigestState) | null {
-  const [ns, kind, t, src, window, page] = id.split(":");
-  if (ns !== "digest" || !t || !window) return null;
-  return {
-    kind,
-    topic: decodeURIComponent(t),
-    sources: decodeURIComponent(src ?? "").split(",").filter(Boolean),
-    window: window as WindowOpt,
-    page: Math.max(0, parseInt(page ?? "0", 10) || 0),
-  };
+export type DigestButton =
+  | { kind: string; snapshot: string; page: number }
+  /** A button on a message posted before snapshots: topic, sources and window in the id. */
+  | { kind: string; legacy: DigestState };
+
+export function parseDigestCustomId(id: string): DigestButton | null {
+  const parts = id.split(":");
+  if (parts[0] !== "digest" || !parts[1] || !parts[2]) return null;
+  const page = (p: string | undefined) => Math.max(0, parseInt(p ?? "0", 10) || 0);
+  if (parts.length >= 6 && /^(24h|7d|30d)$/.test(parts[4])) {
+    const [, kind, t, src, window, p] = parts;
+    return {
+      kind,
+      legacy: {
+        topic: decodeURIComponent(t),
+        sources: decodeURIComponent(src ?? "").split(",").filter(Boolean),
+        window: window as WindowOpt,
+        page: page(p),
+      },
+    };
+  }
+  return { kind: parts[1], snapshot: parts[2], page: page(parts[3]) };
 }
 
 export type DigestMessage = {
   embed: EmbedBuilder;
   components: ActionRowBuilder<ButtonBuilder>[];
   stories: number;
+  snapshot: string;
 };
 
+/**
+ * A fresh digest: runs the query and saves what it found as a snapshot, which the message's
+ * buttons then page through.
+ */
 export async function buildDigest(st: DigestState, opts: { buttons?: boolean; title?: string } = {}): Promise<DigestMessage> {
   const stories = await loadStories(st.topic, st.sources.length ? st.sources : undefined, st.window);
+  const unchecked = await unjudgedForTopic(st.topic, stories.flatMap((s) => s.members.map((m) => m.id)));
+  const snap = await saveSnapshot({ topic: st.topic, sources: st.sources, window: st.window, title: opts.title ?? null }, stories, unchecked);
+  return renderDigest(snap, stories, st.page, opts);
+}
+
+/** A page of a digest already shown, from its snapshot; null if the snapshot is gone. */
+export async function buildDigestPage(snapshotId: string, page: number): Promise<DigestMessage | null> {
+  const snap = await getSnapshot(snapshotId);
+  if (!snap) return null;
+  const stories = await loadStoriesByIds(snap.stories.map((s) => s.ids));
+  return renderDigest(snap, stories, page, {});
+}
+
+/** The snapshot's stories that were unchecked, by lead id (stories keep their lead). */
+function uncheckedLeads(snap: Snapshot): Set<string> {
+  return new Set(snap.stories.filter((s) => s.unchecked).map((s) => s.ids[0]));
+}
+
+async function renderDigest(snap: Snapshot, stories: Story[], requestedPage: number, opts: { buttons?: boolean; title?: string }): Promise<DigestMessage> {
   const pages = Math.max(1, Math.ceil(stories.length / STORIES_PER_PAGE));
-  const page = Math.min(st.page, pages - 1);
+  const page = Math.min(requestedPage, pages - 1);
   const shown = stories.slice(page * STORIES_PER_PAGE, (page + 1) * STORIES_PER_PAGE);
-  const summaries = await Promise.all(shown.map((s) => storySummary(st.topic, s)));
+  const summaries = await Promise.all(shown.map((s) => storySummary(snap.topic, s)));
+  const unchecked = uncheckedLeads(snap);
+  const uncheckedCount = stories.filter((s) => unchecked.has(s.lead.id)).length;
 
   const description = shown.length
-    ? shown.map((s, i) => formatStory(s, page * STORIES_PER_PAGE + i + 1, summaries[i])).join("\n\n")
+    ? shown
+        .map((s, i) => formatStory(s, page * STORIES_PER_PAGE + i + 1, summaries[i], Date.now(), unchecked.has(s.lead.id)))
+        .join("\n\n")
     : [
         "_No stories yet._ A fresh ingest is queued: try **Refresh** in a minute,",
-        "or a longer window: `/digest topic:" + st.topic + " window:7d`.",
+        "or a longer window: `/digest topic:" + snap.topic + " window:7d`.",
       ].join("\n");
 
   const articles = stories.reduce((n, s) => n + s.members.length, 0);
   const embed = new EmbedBuilder()
-    .setTitle(opts.title ?? `Digest: ${st.topic}`)
+    .setTitle(opts.title ?? snap.title ?? `Digest: ${snap.topic}`)
     .setColor(0x5865f2)
     .setDescription(description.slice(0, 4096))
     .setFooter({
       text: [
         `${stories.length} stories from ${articles} articles`,
-        `window ${st.window}`,
-        st.sources.length ? `sources ${st.sources.join(", ")}` : "all sources",
+        `window ${snap.window}`,
+        snap.sources.length ? `sources ${snap.sources.join(", ")}` : "all sources",
         `page ${page + 1}/${pages}`,
-      ].join(" • "),
+        uncheckedCount ? `${uncheckedCount} not checked yet: Refresh shortly` : null,
+      ]
+        .filter(Boolean)
+        .join(" • "),
     })
-    .setTimestamp(new Date());
+    // When the result set was taken: paging shows the same set; Refresh takes a new one.
+    .setTimestamp(snap.createdAt);
 
   const components: ActionRowBuilder<ButtonBuilder>[] = [];
   if (opts.buttons !== false) {
-    const at = { ...st, page };
     components.push(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
-          .setCustomId(digestCustomId("page", { ...at, page: Math.max(0, page - 1) }) + (page > 0 ? "" : ":p"))
+          .setCustomId(digestCustomId("page", snap.id, Math.max(0, page - 1), page > 0 ? "" : ":p"))
           .setStyle(ButtonStyle.Secondary)
           .setLabel("◀ Prev")
           .setDisabled(page === 0),
-        new ButtonBuilder().setCustomId(digestCustomId("refresh", at)).setStyle(ButtonStyle.Secondary).setLabel("Refresh"),
+        new ButtonBuilder().setCustomId(digestCustomId("refresh", snap.id, page)).setStyle(ButtonStyle.Secondary).setLabel("Refresh"),
         new ButtonBuilder()
-          .setCustomId(digestCustomId("page", { ...at, page: Math.min(pages - 1, page + 1) }) + (page < pages - 1 ? "" : ":n"))
+          .setCustomId(digestCustomId("page", snap.id, Math.min(pages - 1, page + 1), page < pages - 1 ? "" : ":n"))
           .setStyle(ButtonStyle.Secondary)
           .setLabel("Next ▶")
           .setDisabled(page >= pages - 1),
       ),
     );
   }
-  return { embed, components, stories: stories.length };
+  return { embed, components, stories: stories.length, snapshot: snap.id };
 }
