@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { parse } from "dotenv";
 import { describe, expect, it } from "vitest";
 import { ConfigError, discordEnv, loadEnv } from "../../src/config/env.js";
 
@@ -34,6 +36,21 @@ describe("loadEnv", () => {
     expect(err).toBeInstanceOf(ConfigError);
     const msg = (err as Error).message;
     for (const key of ["PG_URL", "REDIS_URL", "ADMIN_CHANNEL_IDS.0", "DIGEST_WEBHOOK_URL"]) expect(msg).toContain(key);
+  });
+});
+
+describe(".env.example", () => {
+  it("validates as copied (empty values count as unset)", () => {
+    const example = parse(readFileSync(new URL("../../.env.example", import.meta.url)));
+    const e = loadEnv(example);
+    expect(e.PG_URL).toContain(":55432/knowbot");
+    expect(e.DISCORD_TOKEN).toBeUndefined();
+  });
+
+  it("documents every variable the schema knows", () => {
+    const example = Object.keys(parse(readFileSync(new URL("../../.env.example", import.meta.url))));
+    const schemaKeys = Object.keys(loadEnv(base));
+    for (const k of schemaKeys) expect(example, k).toContain(k);
   });
 });
 
