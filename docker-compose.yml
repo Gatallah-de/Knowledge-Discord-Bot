@@ -51,6 +51,25 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
 
+  # Daily pg_dump into KB_BACKUP_DIR on the host (default ./backups). See docs/DEPLOY.md.
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    user: "${KB_BACKUP_UID:-1000}:${KB_BACKUP_GID:-1000}"
+    entrypoint: ["bash", "/deploy/pg-backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      PGDATABASE: knowbot
+      BACKUP_HOUR: ${KB_BACKUP_HOUR:-3}
+      BACKUP_KEEP_DAYS: ${KB_BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./deploy/pg-backup.sh:/deploy/pg-backup.sh:ro
+      - ${KB_BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      postgres: { condition: service_healthy }
+
 volumes:
   pgdata:
   redisdata:

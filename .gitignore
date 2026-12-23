@@ -8,3 +8,6 @@ dist
 .pnpm-store
 coverage
 *.log
+
+# Database backups written by the backup service
+backups/
