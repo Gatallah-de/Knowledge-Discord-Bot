@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import path from "node:path";
 import yaml from "js-yaml";
 import { z } from "zod";
 import { env } from "./env.js";
@@ -13,7 +12,8 @@ const SourcesSchema = z.object({
   }),
 });
 
-const sourcesPath = path.resolve("src/config/sources.yml");
+// Resolve next to this module so it works from src/ (tsx) and dist/ (node) regardless of cwd.
+const sourcesPath = new URL("./sources.yml", import.meta.url);
 const file = fs.readFileSync(sourcesPath, "utf8");
 const parsed = yaml.load(file);
 
