@@ -41,6 +41,13 @@ const EnvSchema = z.object({
 
   DIGEST_WEBHOOK_URL: optionalString.pipe(z.url({ protocol: /^https$/ }).optional()),
   GITHUB_TOKEN: optionalString,
+  /** Claude API key. Without it, enrichment falls back to heuristics and /ask is disabled. */
+  ANTHROPIC_API_KEY: optionalString,
+  LLM_MODEL: z.string().min(1).default("claude-haiku-5-5"),
+  /** Hard monthly cap on Claude spend, in USD, enforced before every call. */
+  LLM_MONTHLY_BUDGET_USD: z.coerce.number().min(0).max(1000).default(5),
+  /** Development: write every Claude request/response to this directory (scripts/recordLlm.ts). */
+  LLM_RECORD_DIR: optionalString,
 
   DEFAULT_SOURCES: csv,
   DEFAULT_WINDOW: z.enum(WINDOWS).default("24h"),

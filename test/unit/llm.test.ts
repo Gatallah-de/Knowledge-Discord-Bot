@@ -1,0 +1,38 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { costUsd, maxCostUsd } from "../../src/llm/pricing.js";
+import { replayFetch, requestHash } from "../../src/llm/record.js";
+
+describe("pricing (Haiku 5.5: $0.10 in, $0.50 out, cache write 1.25x, read 0.1x per MTok)", () => {
+  it("prices every token class", () => {
+    const usage = { input_tokens: 1_000_000, output_tokens: 1_000_000, cache_creation_input_tokens: 1_000_000, cache_read_input_tokens: 1_000_000 };
+    expect(costUsd("claude-haiku-5-5", usage)).toBeCloseTo(0.1 + 0.5 + 0.125 + 0.01, 9);
+  });
+
+  it("bounds a call by its max output", () => {
+    expect(maxCostUsd("claude-haiku-5-5", 1000, 400)).toBeCloseTo((1000 * 0.125 + 400 * 0.5) / 1e6, 12);
+  });
+
+  it("refuses to price unknown models", () => {
+    expect(() => costUsd("claude-unknown", { input_tokens: 1, output_tokens: 1 })).toThrow(/No price/);
+  });
+});
+
+describe("record/replay", () => {
+  it("hashes requests independently of key order", () => {
+    expect(requestHash('{"a":1,"b":{"c":2,"d":3}}')).toBe(requestHash('{"b":{"d":3,"c":2},"a":1}'));
+    expect(requestHash('{"a":1}')).not.toBe(requestHash('{"a":2}'));
+  });
+
+  it("replays a recorded response and rejects unrecorded requests", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "kb-rec-"));
+    const body = JSON.stringify({ model: "m", messages: [] });
+    writeFileSync(join(dir, `${requestHash(body)}.json`), JSON.stringify({ request: {}, status: 200, response: { ok: 1 } }));
+    const f = replayFetch(dir);
+    const res = await f("https://api.anthropic.com/v1/messages", { method: "POST", body });
+    expect(await res.json()).toEqual({ ok: 1 });
+    await expect(f("x", { method: "POST", body: '{"other":1}' })).rejects.toThrow(/No recorded Claude response/);
+  });
+});
