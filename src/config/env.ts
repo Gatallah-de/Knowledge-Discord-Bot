@@ -64,6 +64,10 @@ const EnvSchema = z.object({
   RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
   /** A repeated ingest of the same topic/window/sources within this many seconds reuses the last one. 0 = always refetch. */
   /** How often stored scores are recomputed (recency decays). 0 = never. */
+  /** Per user: commands allowed per minute (digest, graph, ask each counted separately). */
+  RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(100).default(4),
+  /** Whole bot: /ask questions answered by Claude per UTC day. */
+  ASK_DAILY_LIMIT: z.coerce.number().int().min(0).max(10000).default(100),
   RESCORE_EVERY_MINUTES: z.coerce.number().int().min(0).max(1440).default(30),
   INGEST_MIN_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(86_400).default(600),
 });

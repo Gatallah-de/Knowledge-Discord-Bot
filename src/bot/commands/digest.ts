@@ -11,6 +11,7 @@ import { publishIngest, waitForIngest } from "../../queue/publish.js";
 import { sourcesConfig } from "../../config/index.js";
 import { env, type WindowOpt } from "../../config/env.js";
 import { buildDigest, parseDigestCustomId, type DigestState } from "../digestView.js";
+import { checkRateLimit } from "../rateLimit.js";
 import { log } from "../../util/logger.js";
 
 const ALLOWED_SOURCES = (sourcesConfig.enabled ?? []).map((s) => s.toLowerCase());
@@ -51,6 +52,7 @@ export async function execute(i: ChatInputCommandInteraction) {
     await i.reply({ content: "Give a topic, for example `react` or `kubernetes`.", flags: MessageFlags.Ephemeral });
     return;
   }
+  if (!(await checkRateLimit(i, "digest"))) return;
   const window = (i.options.getString("window") as WindowOpt | null) ?? env.DEFAULT_WINDOW;
   const sources = parseSources(i.options.getString("sources"));
   // Only an explicit choice filters the digest; by default every source is shown.

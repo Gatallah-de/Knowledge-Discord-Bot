@@ -36,6 +36,11 @@ function getConn(): Redis {
   return sharedConn;
 }
 
+/** The shared connection, for small keys outside BullMQ (rate limits). */
+export function redis(): Redis {
+  return getConn();
+}
+
 // Optional dedicated sub-conn for events (prevents blocking)
 let eventsConn: Redis | null = null;
 function getEventsConn(): Redis {
