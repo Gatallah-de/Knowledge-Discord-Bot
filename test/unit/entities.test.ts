@@ -22,9 +22,13 @@ describe("extractEntities (current n-gram heuristic)", () => {
     expect(extractEntities(long).length).toBeLessThanOrEqual(30);
   });
 
-  // Known weakness, addressed by the LLM extractor in M3.
-  it.fails("keeps CamelCase product names such as WebAssembly", () => {
-    expect(texts("Running WebAssembly on the server")).toContain("WebAssembly");
+  it("keeps CamelCase names such as WebAssembly, PostgreSQL and iPhone", () => {
+    const found = texts("Running WebAssembly next to PostgreSQL on an iPhone");
+    expect(found).toEqual(expect.arrayContaining(["WebAssembly", "PostgreSQL", "iPhone"]));
+  });
+
+  it("still drops lower-case words and short tokens", () => {
+    expect(texts("running wasm on it")).toEqual(["running wasm"]);
   });
 });
 

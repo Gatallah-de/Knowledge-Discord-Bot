@@ -42,7 +42,7 @@ describe("runMigrations", () => {
   it("creates the schema on an empty database, then is a no-op", async () => {
     const { pool } = await freshDb();
     expect(await runMigrations(pool)).toEqual({ applied: ALL, alreadyApplied: 0 });
-    expect(await tables(pool)).toEqual(["edges", "failed_jobs", "item_entities", "item_topics", "items", "nodes", "schema_migrations"]);
+    expect(await tables(pool)).toEqual(["edges", "failed_jobs", "item_analyses", "item_entities", "item_topics", "items", "llm_calls", "nodes", "schema_migrations"]);
     expect(await runMigrations(pool)).toEqual({ applied: [], alreadyApplied: ALL.length });
   });
 
@@ -120,5 +120,14 @@ describe("0004_item_entities", () => {
     expect(rows.map((r) => r.entity_id)).toEqual(expected);
     const labels = await pool.query("SELECT label, type FROM nodes ORDER BY label");
     expect(labels.rows).toEqual([{ label: "Rust", type: "TERM" }, { label: "WebAssembly", type: "TERM" }]);
+  });
+});
+
+describe("0005_pgvector", () => {
+  it("enables the vector extension", async () => {
+    const { pool } = await freshDb();
+    await runMigrations(pool);
+    const { rows } = await pool.query("SELECT '[1,2,3]'::vector <=> '[1,2,4]'::vector AS d");
+    expect(rows[0].d).toBeGreaterThan(0);
   });
 });

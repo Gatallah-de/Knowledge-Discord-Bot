@@ -94,7 +94,8 @@ export async function topicsOf(itemId: string): Promise<string[]> {
 /* Queries (primary items only: duplicate_of IS NULL)                         */
 /* -------------------------------------------------------------------------- */
 
-const TOPIC_PREDICATE = `EXISTS (SELECT 1 FROM item_topics it WHERE it.item_id = items.id AND it.topic = $1)`;
+// Items found for the topic, minus those judged off-topic (relevant = false; NULL = unknown).
+const TOPIC_PREDICATE = `EXISTS (SELECT 1 FROM item_topics it WHERE it.item_id = items.id AND it.topic = $1 AND it.relevant IS NOT FALSE)`;
 
 function toLowerArray(arr?: string[]) {
   return (arr ?? []).map((s) => s.toLowerCase());

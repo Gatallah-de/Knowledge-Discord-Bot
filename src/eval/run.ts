@@ -1,0 +1,46 @@
+// src/eval/run.ts: runs the evaluation (used by scripts/eval.ts and its integration test).
+import { readFileSync } from "node:fs";
+import { itemEntities } from "../workers/enrichWorker.js";
+import { analyzeContent, type Analysis } from "../llm/analyze.js";
+import { cosine, getEmbedder } from "../embed/embedder.js";
+import { topicEmbedding } from "../embed/relevance.js";
+import { evalInputs, type EvalFile } from "./dataset.js";
+import { embeddingRelevant, keywordRelevant, llmRelevant, scoreEntities, scoreRelevance } from "./metrics.js";
+
+export const EVAL_FILE = "test/fixtures/eval/items.json";
+
+export async function runEval(opts: { embeddings: boolean }) {
+  const set = evalInputs(JSON.parse(readFileSync(EVAL_FILE, "utf8")) as EvalFile);
+  const analyses = new Map<string, Analysis>();
+  for (const s of set) {
+    const r = await analyzeContent(s.hash, s.input);
+    if (r.status === "skipped") throw new Error(`no analysis for ${s.id} (${r.reason}): re-record with scripts/recordLlm.ts`);
+    analyses.set(s.id, r.analysis);
+  }
+
+  const similarity = new Map<string, number>();
+  if (opts.embeddings) {
+    const vecs = await getEmbedder().embed(set.map((s) => `${s.item.title}. ${s.item.text}`));
+    for (const [i, s] of set.entries()) similarity.set(s.id, cosine(vecs[i], await topicEmbedding(s.item.topic)));
+  }
+
+  const entityRows = (pick: (id: string) => string[]) => set.map((s) => ({ gold: s.item.entities, predicted: pick(s.id) }));
+  const byId = new Map(set.map((s) => [s.id, s.item]));
+  const entities = {
+    heuristic: scoreEntities(entityRows((id) => itemEntities(byId.get(id)!.title, byId.get(id)!.text).map((e) => e.text))),
+    llm: scoreEntities(entityRows((id) => analyses.get(id)!.entities.map((e) => e.text))),
+  };
+  const rel = (pred: (s: (typeof set)[number]) => boolean) => scoreRelevance(set.map((s) => ({ gold: s.item.relevant, predicted: pred(s) })));
+  const relevance = {
+    keyword: rel((s) => keywordRelevant(s.item)),
+    llm: rel((s) => llmRelevant(s.item, analyses.get(s.id)!.technologies)),
+    ...(opts.embeddings ? { embedding: rel((s) => embeddingRelevant(s.item, similarity.get(s.id)!)) } : {}),
+  };
+  const mistakes = {
+    llmRelevance: set.filter((s) => llmRelevant(s.item, analyses.get(s.id)!.technologies) !== s.item.relevant).map((s) => s.id),
+    embeddingRelevance: opts.embeddings
+      ? set.filter((s) => embeddingRelevant(s.item, similarity.get(s.id)!) !== s.item.relevant).map((s) => `${s.id} (${similarity.get(s.id)!.toFixed(2)})`)
+      : [],
+  };
+  return { items: set.length, entities, relevance, mistakes, analyses, similarity };
+}

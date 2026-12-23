@@ -11,7 +11,7 @@ declare module "vitest" {
 }
 
 // Same images as docker-compose.yml.
-const PG_IMAGE = "postgres:16";
+const PG_IMAGE = "pgvector/pgvector:pg16";
 const REDIS_IMAGE = "redis:7";
 
 export default async function setup(project: TestProject) {

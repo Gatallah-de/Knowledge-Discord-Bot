@@ -7,6 +7,7 @@ import { log } from "../util/logger.js";
 import { attachTopic, upsertSourceItem } from "../db/items.js";
 import { rescoreItemById } from "../core/scoring.js";
 import { normalizeTopic } from "../core/topicMatch.js";
+import { scoreItemTopics } from "../embed/relevance.js";
 
 import {
   SOURCES,
@@ -42,7 +43,11 @@ async function persistAndQueue(n: NormalizedItem, topic: string): Promise<boolea
   const { needsEnrich } = await upsertSourceItem(n);
   await attachTopic(n.id, topic);
   await rescoreItemById(n.id);
-  if (!needsEnrich) return false;
+  if (!needsEnrich) {
+    // Already enriched: judge it against this (possibly new) topic from what's stored.
+    await scoreItemTopics(n.id, topic).catch((err) => log.warn({ err, itemId: n.id }, "ingest:relevance_failed"));
+    return false;
+  }
   await enqueueEnrich(n.id);
   return true;
 }

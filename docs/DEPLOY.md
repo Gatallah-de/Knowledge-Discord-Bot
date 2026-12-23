@@ -56,6 +56,8 @@ Edit `.env`:
 | `ADMIN_ROLE_IDS` | optional, comma-separated role IDs allowed to use `/schedule` |
 | `DIGEST_WEBHOOK_URL` | optional, the webhook from step 1.5 |
 | `GITHUB_TOKEN` | optional: a fine-grained token with no permissions. It raises GitHub search from 10 to 30 requests a minute |
+| `ANTHROPIC_API_KEY` | optional: a Claude API key for summaries, typed entities and topic relevance. Without it the bot uses its heuristic extractor |
+| `LLM_MONTHLY_BUDGET_USD` | the hard monthly cap enforced in code (default 5). Set a spending limit in the Claude Console as well |
 
 Leave `PG_URL`, `REDIS_URL`, `NODE_ENV` and `LOG_DIR` as they are: Compose sets them for the bot container. Everything else has
 working defaults (see the comments in `.env.example`).
