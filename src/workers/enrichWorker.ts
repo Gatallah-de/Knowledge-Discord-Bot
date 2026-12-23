@@ -6,6 +6,8 @@ import { log } from "../util/logger.js";
 import { pool } from "../db/pg.js";
 import { contentHash, topicsOf } from "../db/items.js";
 import { analyzeContent } from "../llm/analyze.js";
+import { embedOne, toVector } from "../embed/embedder.js";
+import { scoreItemTopics } from "../embed/relevance.js";
 
 import { extractEntities, mergeEntities, type Entity } from "../core/entities.js";
 import { canonicalizeUrl } from "../util/canonical.js";
@@ -149,6 +151,15 @@ export async function enrichItem(itemId: string): Promise<EnrichResult> {
   }
 
   await setItemEntities(item.id, entities);
+
+  // Embedding (local model) for topic relevance, clustering and /ask. Not fatal if it fails.
+  try {
+    const text = [item.title, llm?.summary ?? item.summary].filter(Boolean).join(". ");
+    await pool.query("UPDATE items SET embedding = $2::vector WHERE id = $1", [item.id, toVector(await embedOne(text))]);
+  } catch (err) {
+    log.warn({ itemId, err }, "enrich:embedding_failed");
+  }
+  await scoreItemTopics(item.id);
 
   if (duplicate_of) {
     // If this item was a primary until now, its duplicates follow it to the new primary.

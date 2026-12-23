@@ -79,6 +79,10 @@ jobs:
           docker compose exec -T postgres pg_restore -U postgres -d restore_check --no-owner < "$f"
           n=$(docker compose exec -T postgres psql -U postgres -d restore_check -Atc "select count(*) from schema_migrations")
           test "$n" -ge 1
+      - name: The image ships the embedding model (works without network)
+        run: |
+          docker run --rm --network none -e PG_URL=postgres://x@localhost/x -e REDIS_URL=redis://localhost:6379 \
+            knowledge-bot-bot node dist/embed/warmup.js
       - name: Native canvas works in the runtime image
         run: docker compose run --rm --no-deps bot node -e "import('canvas').then(c => c.createCanvas(8,8).toBuffer('image/png'))"
       - if: always()

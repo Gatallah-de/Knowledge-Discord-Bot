@@ -87,3 +87,28 @@ describe("enrichment", () => {
     expect(await enrichItem("eval-y1")).toMatchObject({ analysis: "heuristic" });
   });
 });
+
+describe("topic relevance", () => {
+  it("keeps on-topic items and hides look-alikes from the topic's digest", async () => {
+    const { attachTopic, findTopItemsPaged } = await import("../../src/db/items.js");
+    for (const id of ["r1", "r3"]) {
+      await insert(id);
+      await attachTopic(`eval-${id}`, "react");
+      await enrichItem(`eval-${id}`);
+    }
+    const { rows } = await pool.query(
+      "SELECT item_id, relevant, relevance FROM item_topics WHERE item_id IN ('eval-r1', 'eval-r3') ORDER BY item_id",
+    );
+    expect(rows.map((r) => [r.item_id, r.relevant])).toEqual([["eval-r1", true], ["eval-r3", false]]);
+    expect(rows.every((r) => typeof r.relevance === "number")).toBe(true);
+    const { items } = await findTopItemsPaged("react", 10, 0, undefined, "7d");
+    expect(items.map((i) => i.id)).toEqual(["eval-r1"]);
+  });
+
+  it("stores an embedding for every enriched item", async () => {
+    await insert("u3");
+    await enrichItem("eval-u3");
+    const { rows } = await pool.query("SELECT vector_dims(embedding) AS d FROM items WHERE id = 'eval-u3'");
+    expect(rows[0].d).toBe(384);
+  });
+});
