@@ -1,25 +1,13 @@
 // src/queue/publish.ts
 import { makeQueue } from "./client.js";
-import { JOBS, jobKey, type IngestJob } from "./jobs.js";
+import { JOBS, type IngestJob } from "./jobs.js";
+import { enqueueIngest } from "./enqueue.js";
 
 const { q, events } = makeQueue(JOBS.INGEST);
 
-/** Deterministic job id: topic + window + sorted sources */
-export function ingestJobId(j: IngestJob) {
-  return jobKey("ingest", j.topic, j.window, [...j.sources].sort().join(","));
-}
-
-/** Publish an ingest job with sane defaults + backoff */
-export async function publishIngest(j: IngestJob) {
-  const jobId = ingestJobId(j);
-  await q.add(JOBS.INGEST, j, {
-    jobId,
-    removeOnComplete: 200,
-    removeOnFail: 200,
-    attempts: 3,
-    backoff: { type: "exponential", delay: 2000 },
-  });
-  return jobId;
+/** Publish an ingest; returns the id of the job serving it (possibly an earlier one). */
+export function publishIngest(j: IngestJob, opts?: { minIntervalSeconds?: number }): Promise<string> {
+  return enqueueIngest(j, opts);
 }
 
 /**
@@ -31,11 +19,10 @@ export async function waitForIngest(jobId: string, timeoutMs = 2500): Promise<bo
   // Fast path
   try {
     const job = await q.getJob(jobId);
-    if (job) {
-      const state = await job.getState(); // 'completed' | 'failed' | ...
-      if (state === "completed") return true;
-      if (state === "failed") return false;
-    }
+    if (!job) return true; // finished and already trimmed by removeOnComplete
+    const state = await job.getState();
+    if (state === "completed") return true;
+    if (state === "failed") return false;
   } catch {
     // ignore and fall back to events
   }

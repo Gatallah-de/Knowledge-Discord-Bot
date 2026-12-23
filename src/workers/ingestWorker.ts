@@ -1,6 +1,7 @@
 // src/workers/ingestWorker.ts
-import { makeWorker, getQueue, DEFAULT_JOB_OPTS } from "../queue/client.js";
-import { JOBS, jobKey, type IngestJob } from "../queue/jobs.js";
+import { makeWorker } from "../queue/client.js";
+import { JOBS, type IngestJob } from "../queue/jobs.js";
+import { enqueueEnrich, enqueueGraph } from "../queue/enqueue.js";
 import { log } from "../util/logger.js";
 
 import { attachTopic, upsertSourceItem } from "../db/items.js";
@@ -42,11 +43,7 @@ async function persistAndQueue(n: NormalizedItem, topic: string): Promise<boolea
   await attachTopic(n.id, topic);
   await rescoreItemById(n.id);
   if (!needsEnrich) return false;
-  await getQueue(JOBS.ENRICH).add(
-    JOBS.ENRICH,
-    { itemId: n.id },
-    { ...DEFAULT_JOB_OPTS, jobId: jobKey("enrich", n.id) },
-  );
+  await enqueueEnrich(n.id);
   return true;
 }
 
@@ -85,9 +82,7 @@ export async function runIngest(job: IngestJob, deps: IngestDeps = {}): Promise<
   }
 
   // Kick the graph builder once per ingest run for this topic.
-  await getQueue(JOBS.BUILD_GRAPH)
-    .add(JOBS.BUILD_GRAPH, { topic }, { jobId: jobKey("graph", topic), removeOnComplete: 200, removeOnFail: 200 })
-    .catch((err) => log.warn({ err, topic }, "ingest:graph_enqueue_failed"));
+  await enqueueGraph(topic).catch((err) => log.warn({ err, topic }, "ingest:graph_enqueue_failed"));
 
   const result = { topic, counts, durationMs: Date.now() - started };
   log.info(result, "ingest:done");

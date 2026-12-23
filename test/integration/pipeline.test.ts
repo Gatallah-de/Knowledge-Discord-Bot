@@ -10,6 +10,7 @@ import { pool, closePool } from "../../src/db/pg.js";
 import { runMigrations } from "../../src/db/migrate.js";
 import { closeQueueEvents, closeQueues, closeRedis, DEFAULT_JOB_OPTS, getQueue, getQueueEvents } from "../../src/queue/client.js";
 import { JOBS, jobKey } from "../../src/queue/jobs.js";
+import { enqueueGraph } from "../../src/queue/enqueue.js";
 import { publishIngest } from "../../src/queue/publish.js";
 import { listDigestSchedules, scheduleDigest, unscheduleDigest } from "../../src/queue/schedule.js";
 import { runIngest, startIngestWorker, type IngestResult } from "../../src/workers/ingestWorker.js";
@@ -99,7 +100,7 @@ async function waitForIdle(queueNames: string[], timeoutMs = 30_000) {
 async function ingest(topic: string, srcs: string[]): Promise<IngestResult | undefined> {
   const events = getQueueEvents(JOBS.INGEST);
   await events.waitUntilReady();
-  const id = await publishIngest({ topic, sources: srcs, window: "7d" });
+  const id = await publishIngest({ topic, sources: srcs, window: "7d" }, { minIntervalSeconds: 0 });
   const job = await getQueue(JOBS.INGEST).getJob(id);
   const result = (await job!.waitUntilFinished(events, 30_000)) as IngestResult | undefined;
   await waitForIdle([JOBS.ENRICH, JOBS.BUILD_GRAPH]);
@@ -166,9 +167,7 @@ describe("ingest → enrich → graph", () => {
     expect(rows[0].n).toBe(0);
   });
 
-  // Known bug (audit), fixed in M2: the fixed job id makes BullMQ drop the repeat
-  // while the completed job is retained, so /digest never refreshes.
-  it.fails("re-ingests when the same topic is requested again", async () => {
+  it("re-ingests when the same topic is requested again", async () => {
     const before = requests.length;
     await ingest("rust", ["hn", "devto"]);
     expect(requests.length).toBeGreaterThan(before);
@@ -213,6 +212,29 @@ describe("re-ingesting an item", () => {
     fixedTitle = "Fixed item, edited";
     const r = await run("alpha");
     expect(r.counts.fixed).toMatchObject({ kept: 1, queuedEnrich: 1 });
+  });
+});
+
+describe("job deduplication", () => {
+  it("serves a repeated ingest within the refresh interval from the earlier job", async () => {
+    const j = { topic: "throttled", sources: ["fixed"], window: "7d" as const };
+    const opts = { minIntervalSeconds: 2 };
+    const first = await publishIngest(j, opts);
+    await (await getQueue(JOBS.INGEST).getJob(first))!.waitUntilFinished(getQueueEvents(JOBS.INGEST), 30_000);
+    expect(await publishIngest({ ...j, sources: ["FIXED"] }, opts)).toBe(first);
+    await new Promise((r) => setTimeout(r, 2_100));
+    expect(await publishIngest(j, opts)).not.toBe(first);
+    await waitForIdle([JOBS.INGEST, JOBS.ENRICH, JOBS.BUILD_GRAPH]);
+  });
+
+  it("collapses a burst of graph requests into at most one running and one pending job", async () => {
+    const q = getQueue(JOBS.BUILD_GRAPH);
+    const ids = new Set<string>();
+    for (let n = 0; n < 25; n++) ids.add((await enqueueGraph("Rust")).id!);
+    expect(ids.size).toBeLessThanOrEqual(2);
+    await waitForIdle([JOBS.BUILD_GRAPH]);
+    const done = await q.getJobs(["completed"], 0, 500);
+    expect(done.filter((job) => ids.has(job.id!)).length).toBe(ids.size);
   });
 });
 

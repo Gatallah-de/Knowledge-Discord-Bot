@@ -1,6 +1,7 @@
 // src/workers/enrichWorker.ts
-import { makeWorker, getQueue } from "../queue/client.js";
-import { JOBS, jobKey, type EnrichJob } from "../queue/jobs.js";
+import { makeWorker } from "../queue/client.js";
+import { JOBS, type EnrichJob } from "../queue/jobs.js";
+import { enqueueGraph } from "../queue/enqueue.js";
 import { log } from "../util/logger.js";
 import { pool } from "../db/pg.js";
 import { topicsOf } from "../db/items.js";
@@ -116,13 +117,7 @@ export async function enrichItem(itemId: string): Promise<EnrichResult> {
   await rescoreItemById(item.id);
 
   // Rebuild the graph for the topics this item was found for.
-  for (const t of await topicsOf(item.id)) {
-    await getQueue(JOBS.BUILD_GRAPH).add(
-      JOBS.BUILD_GRAPH,
-      { topic: t, limit: 100 },
-      { jobId: jobKey("graph", t), removeOnComplete: 200, removeOnFail: 200 },
-    );
-  }
+  for (const t of await topicsOf(item.id)) await enqueueGraph(t, { limit: 100 });
 
   log.info({ itemId, canonical_hash, duplicate_of, entities: entities.length }, "enrich:done");
   return { itemId, duplicate_of, entities: entities.length };

@@ -8,7 +8,7 @@ import {
   ButtonStyle,
 } from "discord.js";
 
-import { publishIngest, ingestJobId, waitForIngest } from "../../queue/publish.js";
+import { publishIngest, waitForIngest } from "../../queue/publish.js";
 import { findTopItemsPaged } from "../../db/items.js";
 import { digestEmbed } from "../ui/embeds.js";
 import { sourcesConfig } from "../../config/index.js";
@@ -185,8 +185,7 @@ export async function execute(i: ChatInputCommandInteraction) {
   await i.deferReply();
 
   try {
-    const jobId = ingestJobId({ topic, sources, window });
-    await publishIngest({ topic, sources, window });
+    const jobId = await publishIngest({ topic, sources, window });
     await waitForIngest(jobId, 2500);
 
     const offset = 0;

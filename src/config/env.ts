@@ -45,6 +45,8 @@ const EnvSchema = z.object({
   DEFAULT_SOURCES: csv,
   DEFAULT_WINDOW: z.enum(WINDOWS).default("24h"),
   RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+  /** A repeated ingest of the same topic/window/sources within this many seconds reuses the last one. 0 = always refetch. */
+  INGEST_MIN_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(86_400).default(600),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
