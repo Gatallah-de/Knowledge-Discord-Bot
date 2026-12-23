@@ -39,7 +39,7 @@ function isGoodStandalone(t: string): boolean {
 
 function tokenise(text: string): string[] {
   // Split on whitespace and punctuation boundaries but keep words/numbers
-  return text.split(/[\s\/|,:;()<>\[\]{}\-–—]+/g).map(cleanToken).filter(Boolean);
+  return text.split(/[\s/|,:;()<>[\]{}\-–—]+/g).map(cleanToken).filter(Boolean);
 }
 
 export type Entity = { text: string; type: string };
@@ -78,7 +78,7 @@ export function extractEntities(text: string): Entity[] {
     // naive typing: TECH-ish if contains non-stopword + lowercase mid-word or has +
     const type =
       /(^[A-Z][a-z0-9]+$|^[A-Z0-9]{2,}$)/.test(t) ? "TERM" :
-      /[\+\.-]/.test(t) ? "TERM" :
+      /[+.-]/.test(t) ? "TERM" :
       t.includes(" ") ? "TERM" : "TERM";
     out.push({ text: t, type });
   });

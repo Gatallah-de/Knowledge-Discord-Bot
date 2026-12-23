@@ -23,7 +23,7 @@ async function run(topicRaw: string) {
     `SELECT id FROM nodes WHERE lower(label)=lower($1) AND type='TOPIC' LIMIT 1`,
     [topic],
   );
-  console.log("topic node exists?", node.rowCount > 0);
+  console.log("topic node exists?", (node.rowCount ?? 0) > 0);
 
   const edges = await pool.query(
     `SELECT n.label, e.weight

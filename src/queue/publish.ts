@@ -56,7 +56,7 @@ export async function waitForIngest(jobId: string, timeoutMs = 2500): Promise<bo
         } else if (typeof (events as any).removeListener === "function") {
           (events as any).removeListener("completed", onCompleted);
         }
-      } catch {}
+      } catch { /* best-effort */ }
       clearTimeout(timer);
     };
 
