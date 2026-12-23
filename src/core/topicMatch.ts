@@ -1,7 +1,7 @@
 // src/core/topicMatch.ts
 // Word-boundary topic matching with a few aliases. Used where a source cannot search
 // server-side (feeds) or searches too loosely (HN matches URLs and comments).
-// M3 replaces this with embedding similarity.
+// Also matches a topic against the technologies Claude lists for an item (src/embed/relevance.ts).
 
 const TOPIC_ALIASES: Record<string, string[]> = {
   ai: ["ai", "artificial intelligence", "machine learning", "ml", "neural network", "llm", "llms"],
@@ -12,6 +12,9 @@ const TOPIC_ALIASES: Record<string, string[]> = {
   rust: ["rust", "rustlang"],
   golang: ["golang", "go"],
   postgres: ["postgres", "postgresql"],
+  postgresql: ["postgresql", "postgres"],
+  webassembly: ["webassembly", "wasm"],
+  wasm: ["wasm", "webassembly"],
 };
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

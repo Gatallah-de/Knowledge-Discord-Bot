@@ -29,3 +29,11 @@ describe("topicSlug", () => {
     expect(topicSlug("!!!")).toBe("");
   });
 });
+
+describe("aliases", () => {
+  it("knows the short names of postgresql and webassembly", () => {
+    expect(topicMatcher("postgresql")("Branching for Postgres databases")).toBe(true);
+    expect(topicMatcher("webassembly")("SQLite in the browser with WASM")).toBe(true);
+    expect(topicMatcher("wasm")("WebAssembly GC ships")).toBe(true);
+  });
+});
