@@ -21,6 +21,11 @@ local sentence embeddings (**transformers.js**), and **graphology** + **node-can
 
 ---
 
+![Entity graph for "react" over 7 days, rendered by /graph](docs/img/graph-react.png)
+
+*`/graph topic:react format:image window:7d` on live data (December 2026): entities Claude found in a week of
+React stories, sized by how many stories mention them, colored by community.*
+
 ## Commands
 
 | Command | What it does |
