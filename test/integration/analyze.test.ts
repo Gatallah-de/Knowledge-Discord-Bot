@@ -121,6 +121,39 @@ describe("topic relevance", () => {
     expect(rows.map((r) => [r.item_id, r.relevant])).toEqual([["eval-g2", true], ["eval-g7", false]]);
   });
 
+  it("counts places inside a region topic, and leaves out look-alike places", async () => {
+    const { attachTopic } = await import("../../src/db/items.js");
+    await pool.query("DELETE FROM region_topics; DELETE FROM place_checks");
+    for (const id of ["g5", "g7", "g8"]) {
+      await insert(id); // Berlin's rent cap; New Germany, Minnesota; German shepherds in Texas
+      await attachTopic(`eval-${id}`, "germany");
+      await enrichItem(`eval-${id}`);
+    }
+    const { rows } = await pool.query("SELECT item_id, relevant FROM item_topics WHERE topic = 'germany' ORDER BY item_id");
+    expect(rows.map((r) => [r.item_id, r.relevant])).toEqual([["eval-g5", true], ["eval-g7", false], ["eval-g8", false]]);
+    const checks = await pool.query("SELECT place, inside FROM place_checks WHERE region = 'germany' ORDER BY place");
+    expect(checks.rows).toEqual([
+      { place: "austin", inside: false },
+      { place: "berlin", inside: true },
+      { place: "houston", inside: false },
+      { place: "minnesota", inside: false },
+      { place: "new germany", inside: false },
+      { place: "texas", inside: false },
+    ]);
+  });
+
+  it("asks once whether a topic is a region, then never again for that topic", async () => {
+    const { placeInside } = await import("../../src/llm/places.js");
+    await pool.query("DELETE FROM region_topics; DELETE FROM place_checks");
+    expect(await placeInside("rust", "Ohio")).toBe(false);
+    const before = replay.calls.length;
+    expect(await placeInside("rust", "Berlin")).toBe(false); // known now: rust is not a region
+    expect(await placeInside("Rust", "Saxony-Anhalt")).toBe(false);
+    expect(replay.calls.length).toBe(before);
+    configureLlm({ apiKey: "" });
+    expect(await placeInside("germany", "Berlin")).toBeNull(); // no key and not cached: unknown
+  });
+
   it("re-judges items judged by an older rule, once", async () => {
     const { attachTopic } = await import("../../src/db/items.js");
     await insert("g2");

@@ -4,10 +4,11 @@ How well the bot tells what an item is about, measured on a small hand-labelled 
 
 ## The set
 
-48 synthetic items (`test/fixtures/eval/items.json`), written for this project in the style of
+51 synthetic items (`test/fixtures/eval/items.json`), written for this project in the style of
 the bot's sources. They are not real articles. They cover six software topics (react, rust,
 kubernetes, postgresql, python, webassembly) and one that isn't software, germany, since a
-digest can be asked for any topic. 14 are deliberate look-alikes that share the topic's word
+digest can be asked for any topic. 6 of the germany items are about places inside Germany that
+don't name it (Berlin, Saxony-Anhalt, the Port of Hamburg). 14 are deliberate look-alikes that share the topic's word
 but are not about it ("markets react", "rust on cars", "a python in Florida", "a town called
 New Germany").
 
@@ -22,21 +23,23 @@ labelled as being about Kubernetes and Python although they never name them.
 
 - **Entities:** micro-averaged precision and recall against the labels. Names match ignoring
   case and punctuation ("Node.js" = "nodejs"), with no partial credit.
-- **Relevance:** precision and recall of "about the topic", plus accuracy over all 48 items.
+- **Relevance:** precision and recall of "about the topic", plus accuracy over all 51 items.
 - **Approaches compared:**
   - *heuristic / keyword:* what the bot did before M3: phrase extraction, and the topic word
     appearing in the title or text.
   - *Claude:* `claude-haiku-5-5` via `src/llm/analyze.ts`: typed entities, and the
     technologies the item is about. An item is about the topic if the topic is among its
     technologies, or is one of its other entities (a place, organization, person, product or
-    event; TECH entities are left to the technologies, which leave out passing mentions). An item
+    event; TECH entities are left to the technologies, which leave out passing mentions), or,
+    when the topic is a region, one of its PLACE entities lies inside it: Claude is asked once
+    per (region, place) and the answer is cached (`src/llm/places.ts`). An item
     from a tag feed (DEV, Lobsters) for which Claude lists no technologies at all keeps the
     feed's tag; this changes no result on this set.
   - *embedding:* cosine similarity between the item and the topic with the local
     all-MiniLM-L6-v2 model, threshold 0.3 (not tuned on this set). The bot uses it only for
     items Claude did not analyze (no key, or the budget is used up).
 
-Claude's answers were recorded once with the real API (48 calls, $0.0045 in total) and are
+Claude's answers were recorded once with the real API (51 analyses and 16 place checks, $0.0053 in total) and are
 replayed from `test/fixtures/llm`, so the numbers are reproducible without a key:
 
 ```bash
@@ -51,27 +54,27 @@ fails if Claude's scores drop.
 
 | Entities | precision | recall | F1 |
 |---|---|---|---|
-| heuristic | 11% | 77% | 18% |
-| Claude | 86% | 93% | 89% |
+| heuristic | 10% | 76% | 18% |
+| Claude | 86% | 92% | 89% |
 
 | Relevance | precision | recall | F1 | accuracy |
 |---|---|---|---|---|
-| keyword | 71% | 85% | 77% | 65% |
-| Claude | 100% | 91% | 95% | 94% |
-| embedding | 93% | 79% | 86% | 81% |
+| keyword | 71% | 78% | 74% | 61% |
+| Claude | 100% | 95% | 97% | 96% |
+| embedding | 93% | 73% | 82% | 76% |
 
 - The heuristic finds most names but buries them in phrases ("Running SQLite", "browser with"),
   so 9 in 10 of its entities are noise.
 - Keyword matching lets 13 of the 14 look-alikes through.
-- Claude rejects all 14 look-alikes. Its three misses are k2 (Helm vs Kustomize) and y3 (FastAPI
-  vs Django Ninja), where it lists the tools but not Kubernetes or Python, which the items never
-  name, and g5 (Berlin's rent cap), which names Berlin but not Germany.
-- germany: before entities counted, Claude's judgement rejected all 5 items about Germany (none
-  is about a technology), so a digest for it showed nothing once the items were analyzed. Now 4
-  of 5 are kept.
+- Claude rejects all 14 look-alikes. Its two misses are k2 (Helm vs Kustomize) and y3 (FastAPI
+  vs Django Ninja): it lists the tools but not Kubernetes or Python, which the items never name.
+- germany: when only technologies counted, Claude's judgement rejected every item about Germany.
+  Counting entities kept those naming Germany; the place checks add those naming only a place
+  inside it (g5, g9–g11). Places that share the name (New Germany, Minnesota), former states (East
+  Germany) and things named after it (a German shepherd) stay out.
 - Embeddings are a reasonable fallback, but a fixed threshold is blunt: short items about WASI
   or pgvector score low, and "rust on cars" scores 0.40. Topics are embedded as software topics,
-  so news about Germany scores low too (g3, g4, g5 at 0.26).
+  so news about Germany scores low too (g3, g4, g5 at 0.26), and places inside it lower still.
 
 ## Labelled items
 
@@ -125,3 +128,6 @@ fails if Claude's scores drop.
 | g6 | germany | **no** | An East Germany-themed bar opens in Brooklyn | Brooklyn, Williamsburg, East Germany |
 | g7 | germany | **no** | New Germany, Minnesota, votes to replace its 1950s water tower | New Germany, Minnesota |
 | g8 | germany | **no** | German shepherd adoptions rise at Texas shelters | Texas, Houston, Austin |
+| g9 | germany | yes | Saxony-Anhalt's state parliament passes a contested police law | Saxony-Anhalt, Magdeburg |
+| g10 | germany | yes | Munich Airport gets approval for a third runway | Munich Airport, Bavaria |
+| g11 | germany | yes | Port of Hamburg reports record container volumes for November | Port of Hamburg, Hamburg, HHLA, Red Sea |

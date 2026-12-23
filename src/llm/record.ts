@@ -30,11 +30,17 @@ function bodyOf(init?: RequestInit): string {
   return init.body;
 }
 
-/** Wraps a real fetch: passes requests through and writes each exchange to `dir`. */
+/**
+ * Wraps a real fetch: a request already recorded in `dir` is answered from its recording (so
+ * re-running the recorder never changes existing recordings); any other passes through and
+ * the exchange is written to `dir`.
+ */
 export function recordingFetch(dir: string, real: Fetch = fetch): Fetch {
   mkdirSync(dir, { recursive: true });
+  const replay = replayFetch(dir);
   return async (input, init) => {
     const body = bodyOf(init);
+    if (existsSync(join(dir, `${requestHash(body)}.json`))) return replay(input, init);
     const res = await real(input, init);
     const text = await res.clone().text();
     const file = join(dir, `${requestHash(body)}.json`);

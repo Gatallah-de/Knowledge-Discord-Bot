@@ -4,11 +4,13 @@
 // cut". Better signals, measured on the evaluation set (docs/EVAL.md):
 // - technologies: the software Claude says the item is about (when Claude analyzed the item)
 // - entities: the other named things Claude says it is about (places, organizations, people,
-//   products, events), so topics that aren't software ("germany", "nasa") work too
+//   products, events), so topics that aren't software ("germany", "nasa") work too; for a
+//   topic that is a region, places inside it count too (Berlin for "germany", src/llm/places.ts)
 // - similarity: cosine similarity between the item's embedding and the topic's
 import { pool } from "../db/pg.js";
 import { normalizeTopic, topicMatcher, topicTerms } from "../core/topicMatch.js";
 import { cosine, embedOne, getEmbedder, toVector } from "./embedder.js";
+import { anyPlaceInside } from "../llm/places.js";
 
 /** Below this similarity an item without a Claude analysis is treated as off-topic. */
 export const SIMILARITY_THRESHOLD = 0.3;
@@ -41,7 +43,7 @@ export const TAG_FEED_SOURCES = new Set(["devto", "lobsters"]);
  * Bump when judgeRelevance changes: maintenance re-judges items judged by an older rule
  * (item_topics.judged_with), so stored digests follow the new rule.
  */
-export const RELEVANCE_RULE_VERSION = "relevance-v2";
+export const RELEVANCE_RULE_VERSION = "relevance-v3";
 
 export type Entity = { text: string; type: string };
 
@@ -93,9 +95,11 @@ export async function scoreItemTopics(itemId: string, onlyTopic?: string): Promi
       fromTagFeed: TAG_FEED_SOURCES.has(r.source),
       entities: Array.isArray(r.entities) ? r.entities : null,
     });
+    // Not matched directly: for a region topic, a place inside it (asked once per place, cached).
+    const relevantNow = relevant === false && Array.isArray(r.entities) && (await anyPlaceInside(r.topic, r.entities)) ? true : relevant;
     await pool.query(
       "UPDATE item_topics SET relevance = $3, relevant = $4, judged_with = $5 WHERE item_id = $1 AND topic = $2",
-      [itemId, r.topic, similarity, relevant, RELEVANCE_RULE_VERSION],
+      [itemId, r.topic, similarity, relevantNow, RELEVANCE_RULE_VERSION],
     );
   }
 }

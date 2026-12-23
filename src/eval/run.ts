@@ -4,6 +4,7 @@ import { itemEntities } from "../workers/enrichWorker.js";
 import { analyzeContent, type Analysis } from "../llm/analyze.js";
 import { cosine, getEmbedder } from "../embed/embedder.js";
 import { topicEmbedding } from "../embed/relevance.js";
+import { anyPlaceInside } from "../llm/places.js";
 import { evalInputs, type EvalFile } from "./dataset.js";
 import { embeddingRelevant, keywordRelevant, llmRelevant, scoreEntities, scoreRelevance } from "./metrics.js";
 
@@ -30,16 +31,20 @@ export async function runEval(opts: { embeddings: boolean }) {
     heuristic: scoreEntities(entityRows((id) => itemEntities(byId.get(id)!.title, byId.get(id)!.text).map((e) => e.text))),
     llm: scoreEntities(entityRows((id) => analyses.get(id)!.entities.map((e) => e.text))),
   };
+  // Claude's judgement, as scoreItemTopics makes it: the analysis, then places inside a region topic.
+  const llmJudged = new Map<string, boolean>();
+  for (const s of set) {
+    const a = analyses.get(s.id)!;
+    llmJudged.set(s.id, llmRelevant(s.item, a.technologies, a.entities) || (await anyPlaceInside(s.item.topic, a.entities)));
+  }
   const rel = (pred: (s: (typeof set)[number]) => boolean) => scoreRelevance(set.map((s) => ({ gold: s.item.relevant, predicted: pred(s) })));
   const relevance = {
     keyword: rel((s) => keywordRelevant(s.item)),
-    llm: rel((s) => llmRelevant(s.item, analyses.get(s.id)!.technologies, analyses.get(s.id)!.entities)),
+    llm: rel((s) => llmJudged.get(s.id)!),
     ...(opts.embeddings ? { embedding: rel((s) => embeddingRelevant(s.item, similarity.get(s.id)!)) } : {}),
   };
   const mistakes = {
-    llmRelevance: set
-      .filter((s) => llmRelevant(s.item, analyses.get(s.id)!.technologies, analyses.get(s.id)!.entities) !== s.item.relevant)
-      .map((s) => s.id),
+    llmRelevance: set.filter((s) => llmJudged.get(s.id) !== s.item.relevant).map((s) => s.id),
     embeddingRelevance: opts.embeddings
       ? set.filter((s) => embeddingRelevant(s.item, similarity.get(s.id)!) !== s.item.relevant).map((s) => `${s.id} (${similarity.get(s.id)!.toFixed(2)})`)
       : [],

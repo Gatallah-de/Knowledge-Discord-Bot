@@ -12,8 +12,8 @@ local sentence embeddings (**transformers.js**), and **graphology** + **node-can
 - **Story digests**: articles about the same thing are grouped across sources, and each story gets one summary.
 - **`/ask`**: answers from the collected stories only, citing them, and says so when they don't cover a question.
 - **`/follow`**: a channel gets a topic's digest every day.
-- **Measured** ([docs/EVAL.md](docs/EVAL.md)): on 48 labelled items, Claude's entities score 89% F1 against 18% for
-  the old heuristic, and it decides whether an item is really about a topic with 94% accuracy against 65% for
+- **Measured** ([docs/EVAL.md](docs/EVAL.md)): on 51 labelled items, Claude's entities score 89% F1 against 18% for
+  the old heuristic, and it decides whether an item is really about a topic with 96% accuracy against 61% for
   keyword matching.
 - **Cheap to run**: about $0.0001 per Claude call, every result cached, a hard monthly cap in code.
 - **Self-hosted**: one Docker Compose stack with health checks, a queue dashboard and daily backups
@@ -91,7 +91,8 @@ flowchart LR
   twice. Before every call the month's spend (ledger: `llm_calls`) plus the call's worst case must stay under
   `LLM_MONTHLY_BUDGET_USD`; past it, or without a key, the bot falls back to a heuristic extractor.
 - **Relevance** (`src/embed`): an item stays in a topic's digest if Claude lists the topic among its technologies
-  or, for topics that aren't software (`germany`), among the other things the item is about; or, for items Claude did not analyze, if its embedding is close enough to the topic's. Items from a tag feed (DEV,
+  or, for topics that aren't software (`germany`), among the other things the item is about, places inside a
+  region included (Berlin for `germany`, asked once per place and cached); or, for items Claude did not analyze, if its embedding is close enough to the topic's. Items from a tag feed (DEV,
   Lobsters) for which Claude lists no technologies at all (usually a bare title) keep the feed's tag. Embeddings are computed
   in-process (no API, no cost) and stored with pgvector.
 - **Stories** (`src/core/stories.ts`): a digest groups articles about the same thing (embedding similarity ≥ 0.55,
@@ -188,6 +189,7 @@ recorded calls:
 |---|---|---|---|
 | Item analysis | once per new item content | $0.00009 | $0.00024 |
 | Story summary | once per multi-article story | $0.00014 | |
+| Place check | once per topic that is no region; once per place for a region topic | $0.00002 | $0.00010 |
 | `/ask` | per question | $0.00012 | $0.00017 |
 
 Every result is cached, so a refreshed digest or a repeated post costs nothing. `/status` shows the month's spend;
