@@ -8,7 +8,8 @@ are bound to `127.0.0.1` on `55432` and `56379` for local tools only; Discord bo
 |---|---|---|
 | `postgres` | Postgres 16 with pgvector | volume `knowledge-bot_pgdata` |
 | `redis` | Queues, job schedulers (`/follow` posts, rescoring), rate limits | volume `knowledge-bot_redisdata` (append-only file) |
-| `bot` | Discord bot and all workers; applies migrations on start | logs in volume `knowledge-bot_botlogs` |
+| `bot` | Discord bot and all workers; applies migrations on start; healthy while Discord and every worker run | logs in volume `knowledge-bot_botlogs` |
+| `dashboard` | Queue dashboard (bull-board) on `127.0.0.1:53000` (`KB_DASHBOARD_PORT`) | – |
 | `backup` | Daily `pg_dump`, kept for 14 days | host directory `./backups` |
 
 Every service has `restart: unless-stopped`: they come back after a crash or a reboot, as long as the Docker
@@ -63,8 +64,8 @@ working defaults (see the comments in `.env.example`).
 
 ```bash
 docker compose up -d --build
-docker compose ps                 # all four services "running" (postgres/redis "healthy")
-docker compose logs -f bot        # "migrations complete", "[commands] Registered 7 command(s)", "bot ready"
+docker compose ps                 # all five services up; postgres, redis, bot and dashboard "healthy"
+docker compose logs -f bot        # "migrations complete", "[commands] Registered 8 command(s)", "bot ready"
 ```
 
 Then try `/sources` and `/digest topic:rust` in your server.
@@ -78,6 +79,17 @@ cd ~/knowledge-bot && git pull && docker compose up -d --build
 ```
 
 Migrations run automatically when the bot starts.
+
+**Health.** `docker compose ps` shows each service's health; the bot turns "unhealthy" when it has lost Discord or
+a worker stopped, for 90 seconds. `/status` in Discord shows queues, stories and Claude spend.
+
+**Queue dashboard.** It only listens on the host itself. From another computer, tunnel to it:
+
+```bash
+ssh -L 53000:127.0.0.1:53000 <user>@<host>      # then open http://localhost:53000
+```
+
+Set `DASHBOARD_PASSWORD` in `.env` to add a password prompt as well. Retrying or removing jobs works from there.
 
 **Logs.** `docker compose logs bot` shows recent output (Docker keeps 3 × 10 MB). The full history is in the log
 volume, one file a day for 14 days (`LOG_KEEP_FILES`):
@@ -135,7 +147,7 @@ if (guild) console.log("guild: ", names(await rest.get(Routes.applicationGuildCo
 '
 ```
 
-Expect `global: (none)` and the seven commands under `guild:`. The Discord client may need a restart (Ctrl+R) to
+Expect `global: (none)` and the eight commands under `guild:`. The Discord client may need a restart (Ctrl+R) to
 drop the old entries. If you later remove `DEV_GUILD_ID` to go global, clear the guild commands the same way, with
 `Routes.applicationGuildCommands(app, guild)` in the `put`.
 

@@ -64,6 +64,9 @@ const EnvSchema = z.object({
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(100).default(4),
   /** Whole bot: /ask questions answered by Claude per UTC day. */
   ASK_DAILY_LIMIT: z.coerce.number().int().min(0).max(10000).default(100),
+  /** Queue dashboard (src/dashboard): port inside its container, and optional basic-auth password. */
+  DASHBOARD_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  DASHBOARD_PASSWORD: optionalString,
   RESCORE_EVERY_MINUTES: z.coerce.number().int().min(0).max(1440).default(30),
   INGEST_MIN_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(86_400).default(600),
 });

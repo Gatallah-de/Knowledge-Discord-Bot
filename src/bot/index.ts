@@ -17,6 +17,7 @@ import { syncMaintenanceSchedules } from "../workers/maintenanceWorker.js";
 import { syncFollowSchedules } from "../core/subscriptions.js";
 import { registerCommands, handlers } from "./commands/register.js";
 import { flushLogs, log } from "../util/logger.js";
+import { startHeartbeat } from "./heartbeat.js";
 
 import { handleButton as handleDigestButton } from "./commands/digest.js";
 
@@ -64,6 +65,7 @@ async function main() {
   const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
   client.once(Events.ClientReady, () => {
+    startHeartbeat(client, workers);
     log.info(
       {
         user: client.user?.tag,

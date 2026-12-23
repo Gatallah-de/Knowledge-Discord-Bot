@@ -9,11 +9,15 @@ it all through slash commands.
 Built with **discord.js 14**, **BullMQ** on **Redis**, **PostgreSQL** with **pgvector**, **Claude Haiku 5.5**,
 local sentence embeddings (**transformers.js**), and **graphology** + **node-canvas** for graph images.
 
-> **Status: under active rewrite.** M4 (Discord UX) is done: digests grouped into stories with one summary each,
-> `/ask` with cited answers, `/follow` for daily posts, Discord-managed permissions and rate limits. Measured
-> quality is in [docs/EVAL.md](docs/EVAL.md): on 40 labelled items, Claude's entities score 88% F1 against 18% for
-> the old heuristic, and it decides whether an item is really about a topic with 95% accuracy against 65% for
-> keyword matching.
+- **Story digests**: articles about the same thing are grouped across sources, and each story gets one summary.
+- **`/ask`**: answers from the collected stories only, citing them, and says so when they don't cover a question.
+- **`/follow`**: a channel gets a topic's digest every day.
+- **Measured** ([docs/EVAL.md](docs/EVAL.md)): on 40 labelled items, Claude's entities score 88% F1 against 18% for
+  the old heuristic, and it decides whether an item is really about a topic with 95% accuracy against 65% for
+  keyword matching.
+- **Cheap to run**: about $0.0001 per Claude call, every result cached, a hard monthly cap in code.
+- **Self-hosted**: one Docker Compose stack with health checks, a queue dashboard and daily backups
+  ([docs/DEPLOY.md](docs/DEPLOY.md)).
 
 ---
 
@@ -28,6 +32,7 @@ local sentence embeddings (**transformers.js**), and **graphology** + **node-can
 | `/entities topic [limit]` | Debug: recent items with extracted entities; full rows attached as JSON |
 | `/inspect id` | Debug: one stored item, including canonical URL, duplicate link and score |
 | `/sources` | Lists registered and enabled sources |
+| `/status` | Queues, collected stories, this month's Claude spend against the cap (Manage Channels by default) |
 
 Commands are registered on every startup: to `DEV_GUILD_ID` if set (instant), otherwise globally (can take up to an hour).
 `/digest`, `/graph`, `/ask` and `/follow` allow `RATE_LIMIT_PER_MINUTE` uses per user each (default 4), and `/ask` has a
@@ -35,14 +40,35 @@ bot-wide daily cap (`ASK_DAILY_LIMIT`, default 100).
 
 ## Architecture
 
-```
-Discord ──▶ bot (src/bot) ──publish──▶ [ingest] ──▶ [enrich] ──▶ [build_graph]
-                │                         │            │              │        [maintenance]
-                │                         ▼            ▼              ▼        rescore + rebuild
-                └──── reads ────▶ Postgres: items, item_topics, item_entities, nodes, edges
-                                             │            │
-                                     Claude Haiku 5.5   local embeddings
-                                     (cached, capped)   (all-MiniLM-L6-v2, pgvector)
+```mermaid
+flowchart LR
+  user([Discord users]) <-->|slash commands, buttons| bot
+
+  subgraph stack [Docker Compose stack: knowledge-bot]
+    bot[bot<br/>discord.js + all workers]
+    dash[dashboard<br/>bull-board, 127.0.0.1 only]
+    redis[(Redis<br/>BullMQ queues, schedulers,<br/>rate limits)]
+    pg[(Postgres + pgvector<br/>items, topics, entities, graph,<br/>analyses, embeddings, ledger, follows)]
+    backup[backup<br/>daily pg_dump]
+  end
+
+  subgraph pipeline [Pipeline: BullMQ workers inside bot]
+    direction LR
+    ingest[ingest] --> enrich[enrich<br/>dedupe, analyze, embed] --> graph[build_graph]
+    maint[maintenance<br/>rescore, refresh follows] -.-> ingest
+    post[digest_post<br/>followed channels]
+  end
+
+  sources[(HN, Google News, GitHub,<br/>Lobsters, DEV, RSS)] --> ingest
+  enrich <-->|cached, capped| claude[[Claude Haiku 5.5]]
+  enrich --- emb[[all-MiniLM-L6-v2<br/>in-process]]
+  bot --- pipeline
+  pipeline <--> redis
+  pipeline <--> pg
+  bot <--> pg
+  post -->|REST| user
+  dash --> redis
+  backup --> pg
 ```
 
 - **Sources** (`src/sources`): Hacker News (Algolia search), Google News (RSS search), GitHub (new repos by stars),
@@ -145,6 +171,22 @@ credentials).
 
 - The heuristic fallback extractor is noisy (10% precision on the evaluation set); it only runs without a key or
   past the monthly budget.
+- Grouping stories uses one fixed similarity threshold (0.55); very short items can end up alone.
+
+## Costs
+
+Claude Haiku 5.5 at $0.10 / $0.50 per million input / output tokens, with the instructions cached. Measured on the
+recorded calls:
+
+| Call | When | Average | Max |
+|---|---|---|---|
+| Item analysis | once per new item content | $0.00009 | $0.00024 |
+| Story summary | once per multi-article story | $0.00014 | |
+| `/ask` | per question | $0.00012 | $0.00017 |
+
+Every result is cached, so a refreshed digest or a repeated post costs nothing. `/status` shows the month's spend;
+the cap (`LLM_MONTHLY_BUDGET_USD`, default $5) is checked before every call, and past it the bot falls back to
+heuristics and lists stories instead of answering. Embeddings run locally and cost nothing.
 
 ## Roadmap
 
@@ -153,7 +195,7 @@ credentials).
 3. **M2, pipeline correctness**: topics as a relation, working dedupe, refreshable jobs, scheduled rescoring, derived graph *(done)*
 4. **M3, intelligence**: Claude entities and summaries (cached per item, monthly cost cap), local embeddings in pgvector, evaluation *(done)*
 5. **M4, Discord UX**: story digests with summaries, `/ask` with citations, `/follow` subscriptions, rate limits *(done)*
-6. **M5, ship**: self-hosted deployment, monitoring, demo
+6. **M5, ship**: self-hosted deployment with health checks, queue dashboard, `/status`, docs *(done)*
 
 ## Invite
 

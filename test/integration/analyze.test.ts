@@ -10,6 +10,9 @@ import { analyzeContent } from "../../src/llm/analyze.js";
 import { enrichItem } from "../../src/workers/enrichWorker.js";
 import { evalInputs } from "../../src/eval/dataset.js";
 import { entityNodeId } from "../../src/core/graph.js";
+import { closeQueues, closeRedis, getQueue } from "../../src/queue/client.js";
+import { JOBS } from "../../src/queue/jobs.js";
+import { runMaintenance } from "../../src/workers/maintenanceWorker.js";
 
 const items = evalInputs(JSON.parse(readFileSync("test/fixtures/eval/items.json", "utf8")));
 const byId = (id: string) => items.find((i) => i.id === id)!;
@@ -34,6 +37,8 @@ beforeEach(async () => {
 });
 afterAll(async () => {
   configureLlm({});
+  await closeQueues();
+  await closeRedis();
   await closePool();
 });
 
@@ -110,5 +115,18 @@ describe("topic relevance", () => {
     await enrichItem("eval-u3");
     const { rows } = await pool.query("SELECT vector_dims(embedding) AS d FROM items WHERE id = 'eval-u3'");
     expect(rows[0].d).toBe(384);
+  });
+});
+
+describe("backfill", () => {
+  it("re-enriches items enriched before analysis existed, once", async () => {
+    await insert("u7");
+    await pool.query("UPDATE items SET enriched_hash = content_hash WHERE id = 'eval-u7'"); // as left by M2
+    await getQueue(JOBS.ENRICH).obliterate({ force: true });
+    expect(await runMaintenance({ task: "rescore" })).toMatchObject({ backfilled: 1 });
+    expect(await getQueue(JOBS.ENRICH).getJobCountByTypes("waiting", "prioritized", "delayed")).toBe(1);
+    expect(await enrichItem("eval-u7")).toMatchObject({ analysis: "llm" });
+    expect(await enrichItem("eval-u7")).toMatchObject({ skipped: "unchanged" });
+    expect(await runMaintenance({ task: "rescore" })).toMatchObject({ backfilled: 0 });
   });
 });

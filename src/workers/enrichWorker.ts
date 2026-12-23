@@ -91,13 +91,20 @@ export async function enrichItem(itemId: string): Promise<EnrichResult> {
     summary: string | null;
     content_hash: string | null;
     enriched_hash: string | null;
-  }>(`SELECT id, source, url, title, summary, content_hash, enriched_hash FROM items WHERE id = $1`, [itemId]);
+    complete: boolean;
+  }>(
+    `SELECT id, source, url, title, summary, content_hash, enriched_hash,
+            analysis_source IS NOT NULL AND embedding IS NOT NULL AS complete
+     FROM items WHERE id = $1`,
+    [itemId],
+  );
   const item = res.rows[0];
   if (!item) {
     log.warn({ itemId }, "enrich:no_item_found");
     return { itemId, skipped: "missing" };
   }
-  if (item.content_hash && item.enriched_hash === item.content_hash) {
+  // Unchanged content is skipped, unless it predates analysis and embeddings (enriched before M3).
+  if (item.content_hash && item.enriched_hash === item.content_hash && item.complete) {
     return { itemId, skipped: "unchanged" };
   }
 
