@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canonicalizeUrl } from "../src/util/canonical.js";
+import { canonicalizeUrl } from "../../src/util/canonical.js";
 
 describe("canonicalizeUrl", () => {
   it("strips www, default port, fragment, trailing slash and tracking params; sorts the rest", () => {
