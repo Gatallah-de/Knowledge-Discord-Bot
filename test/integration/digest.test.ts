@@ -36,7 +36,7 @@ beforeEach(async () => {
   await pool.query("DELETE FROM items; DELETE FROM story_summaries; DELETE FROM llm_calls; DELETE FROM digest_snapshots");
   // The topic's type is known, so the only Claude calls here are story summaries.
   await pool.query(
-    "INSERT INTO topic_types (topic, type, decided_by) VALUES ($1, 'tech', 'user') ON CONFLICT (topic) DO UPDATE SET type = 'tech'",
+    "INSERT INTO topic_types (topic, type, decided_by, match_terms) VALUES ($1, 'tech', 'user', '{}') ON CONFLICT (topic) DO UPDATE SET type = 'tech', match_terms = '{}'",
     [STORY_TOPIC],
   );
   clearTopicTypeCache();

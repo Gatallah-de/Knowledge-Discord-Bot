@@ -24,7 +24,8 @@ export const TOPIC_TYPE_LABELS: Record<TopicType, string> = {
 /** Used when a topic can't be classified (no Claude): what the bot covered before types. */
 export const FALLBACK_TYPE: TopicType = "tech";
 
-export type TopicInfo = { topic: string; type: TopicType; aliases: string[]; decidedBy: "claude" | "user" | "fallback" };
+/** matchTerms: for place topics, words feeds pre-filter with (adjectives, regions, cities); see migration 0018. */
+export type TopicInfo = { topic: string; type: TopicType; aliases: string[]; matchTerms: string[]; decidedBy: "claude" | "user" | "fallback" };
 
 const cache = new Map<string, TopicInfo>();
 
@@ -32,14 +33,30 @@ export function isTopicType(v: unknown): v is TopicType {
   return typeof v === "string" && (TOPIC_TYPES as readonly string[]).includes(v);
 }
 
-async function stored(topic: string): Promise<TopicInfo | null> {
-  const { rows } = await pool.query<{ type: TopicType; aliases: string[]; decided_by: "claude" | "user" }>(
-    "SELECT type, aliases, decided_by FROM topic_types WHERE topic = $1",
+type StoredTopic = TopicInfo & { termsAsked: boolean };
+
+async function stored(topic: string): Promise<StoredTopic | null> {
+  const { rows } = await pool.query<{ type: TopicType; aliases: string[]; match_terms: string[] | null; decided_by: "claude" | "user" }>(
+    "SELECT type, aliases, match_terms, decided_by FROM topic_types WHERE topic = $1",
     [topic],
   );
   const r = rows[0];
-  return r ? { topic, type: r.type, aliases: r.aliases, decidedBy: r.decided_by } : null;
+  if (!r) return null;
+  return { topic, type: r.type, aliases: r.aliases, matchTerms: r.match_terms ?? [], decidedBy: r.decided_by, termsAsked: r.match_terms !== null };
 }
+
+/**
+ * A topic stored before match terms existed (or typed by a user before Claude classified it):
+ * ask Claude once for them. Its stored type and aliases stay as they are.
+ */
+async function fillMatchTerms(s: StoredTopic): Promise<StoredTopic> {
+  const c = await classifyTopic(s.topic);
+  if (!c) return s; // no Claude now: asked again on a later use
+  await pool.query("UPDATE topic_types SET match_terms = $2, updated_at = now() WHERE topic = $1 AND match_terms IS NULL", [s.topic, c.matchTerms]);
+  return { ...s, matchTerms: c.matchTerms, termsAsked: true };
+}
+
+const info = ({ termsAsked: _, ...rest }: StoredTopic): TopicInfo => rest;
 
 /** The topic's type: stored, else classified now by Claude and stored, else the fallback. */
 export async function resolveTopic(topicRaw: string): Promise<TopicInfo> {
@@ -48,19 +65,21 @@ export async function resolveTopic(topicRaw: string): Promise<TopicInfo> {
   if (hit) return hit;
   const s = await stored(topic);
   if (s) {
-    cache.set(topic, s);
-    return s;
+    const filled = s.termsAsked ? s : await fillMatchTerms(s);
+    if (filled.termsAsked) cache.set(topic, info(filled)); // else asked again next time
+    return info(filled);
   }
   const c = await classifyTopic(topic);
-  if (!c) return { topic, type: FALLBACK_TYPE, aliases: [], decidedBy: "fallback" }; // not cached: retried next time
+  if (!c) return { topic, type: FALLBACK_TYPE, aliases: [], matchTerms: [], decidedBy: "fallback" }; // not cached: retried next time
   await pool.query(
-    `INSERT INTO topic_types (topic, type, aliases, decided_by, model, prompt_version)
-     VALUES ($1, $2, $3, 'claude', $4, $5) ON CONFLICT (topic) DO NOTHING`,
-    [topic, c.type, c.aliases, llmModel(), TOPIC_TYPE_PROMPT_VERSION],
+    `INSERT INTO topic_types (topic, type, aliases, match_terms, decided_by, model, prompt_version)
+     VALUES ($1, $2, $3, $4, 'claude', $5, $6) ON CONFLICT (topic) DO NOTHING`,
+    [topic, c.type, c.aliases, c.matchTerms, llmModel(), TOPIC_TYPE_PROMPT_VERSION],
   );
-  const info = (await stored(topic)) ?? { topic, ...c, decidedBy: "claude" as const };
-  cache.set(topic, info);
-  return info;
+  const s2 = await stored(topic);
+  const result = s2 ? info(s2) : { topic, ...c, decidedBy: "claude" as const };
+  cache.set(topic, result);
+  return result;
 }
 
 /**

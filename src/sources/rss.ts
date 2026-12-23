@@ -39,10 +39,12 @@ export function createRssAdapter(allFeeds: FeedConfig[]): SourceAdapter {
   return {
     key: "rss",
     displayName: "RSS feeds",
-    async search({ topic, limit, type = "tech", aliases = [] }, ctx) {
+    async search({ topic, limit, type = "tech", aliases = [], matchTerms = [] }, ctx) {
       const feeds = allFeeds.filter((f) => (f.types ?? ["tech"]).includes(type));
       if (feeds.length === 0) return [];
-      const matches = topicMatcher(topic, aliases);
+      // Match terms (place topics: "german", "bavaria", "hamburg") only widen what reaches the
+      // topic; Claude's relevance check still decides what the digest shows.
+      const matches = topicMatcher(topic, [...aliases, ...matchTerms]);
       const results = await Promise.allSettled(feeds.map(async (f) => ({ f, entries: parseFeed(await getText(ctx, f.url)) })));
       const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
       if (failed.length === feeds.length) {

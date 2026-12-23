@@ -37,6 +37,40 @@ describe("resolveTopic", () => {
     expect(rows).toEqual([{ type: "news", decided_by: "claude" }]);
   });
 
+  it("stores a place's adjectives, regions and cities as match terms, in English, German and Arabic", async () => {
+    const t = await resolveTopic("germany");
+    expect(t.matchTerms).toEqual(
+      expect.arrayContaining(["german", "germans", "deutsch", "deutschen", "الألمانية", "bavaria", "bayern", "saxony-anhalt", "sachsen-anhalt", "hamburg", "münchen", "ميونخ"]),
+    );
+    const states = ["bavaria", "baden-württemberg", "berlin", "brandenburg", "bremen", "hamburg", "hesse", "lower saxony", "mecklenburg-vorpommern", "north rhine-westphalia", "rhineland-palatinate", "saarland", "saxony", "saxony-anhalt", "schleswig-holstein", "thuringia"];
+    expect(t.matchTerms).toEqual(expect.arrayContaining(states));
+    expect(t.matchTerms).not.toContain("germany");
+    const { rows } = await pool.query("SELECT cardinality(match_terms) AS n FROM topic_types WHERE topic = 'germany'");
+    expect(rows[0].n).toBe(t.matchTerms.length);
+    expect((await resolveTopic("kubernetes")).matchTerms).toEqual([]);
+    expect((await resolveTopic("zelda")).matchTerms).toEqual([]);
+  });
+
+  it("asks once for the match terms of a topic stored before them, keeping its type and names", async () => {
+    await pool.query("INSERT INTO topic_types (topic, type, aliases, decided_by) VALUES ('germany', 'other', '{deutschland}', 'user')");
+    const t = await resolveTopic("germany");
+    expect(t).toMatchObject({ type: "other", aliases: ["deutschland"], decidedBy: "user" });
+    expect(t.matchTerms).toContain("bavaria");
+    clearTopicTypeCache();
+    expect((await resolveTopic("germany")).matchTerms).toContain("bavaria");
+    expect(replay.calls).toHaveLength(1);
+  });
+
+  it("leaves the match terms unasked without Claude, and asks on a later use", async () => {
+    await pool.query("INSERT INTO topic_types (topic, type, decided_by) VALUES ('germany', 'news', 'user')");
+    configureLlm({ apiKey: "" });
+    expect((await resolveTopic("germany")).matchTerms).toEqual([]);
+    const { rows } = await pool.query("SELECT match_terms FROM topic_types WHERE topic = 'germany'");
+    expect(rows[0].match_terms).toBeNull();
+    configureLlm({ apiKey: "replay-only", fetch: replay });
+    expect((await resolveTopic("germany")).matchTerms).toContain("hamburg");
+  });
+
   it("tells gaming and science topics from software", async () => {
     expect((await resolveTopic("zelda")).type).toBe("gaming");
     expect((await resolveTopic("jwst")).type).toBe("science");
