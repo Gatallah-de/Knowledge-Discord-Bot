@@ -14,7 +14,7 @@ import { enqueueGraph } from "../../src/queue/enqueue.js";
 import { publishIngest } from "../../src/queue/publish.js";
 import { listDigestSchedules, scheduleDigest, unscheduleDigest } from "../../src/queue/schedule.js";
 import { runIngest, startIngestWorker, type IngestResult } from "../../src/workers/ingestWorker.js";
-import { startEnrichWorker } from "../../src/workers/enrichWorker.js";
+import { enrichItem, startEnrichWorker } from "../../src/workers/enrichWorker.js";
 import { startGraphWorker } from "../../src/workers/graphWorker.js";
 import { startDigestPosterWorker } from "../../src/workers/digestPosterWorker.js";
 import { stopWorkers } from "../../src/workers/index.js";
@@ -173,9 +173,7 @@ describe("ingest → enrich → graph", () => {
     expect(requests.length).toBeGreaterThan(before);
   });
 
-  // Known bug (audit), fixed in M2: the unique index on canonical_hash rejects the
-  // duplicate's update and the enrich worker swallows the error.
-  it.fails("links cross-source duplicates of the same story", async () => {
+  it("links cross-source duplicates of the same story", async () => {
     await ingest("dedupe", ["fake_a", "fake_b"]);
     const { rows } = await pool.query(
       `SELECT source, duplicate_of FROM items WHERE source IN ('fake_a', 'fake_b') ORDER BY source`,
@@ -212,6 +210,37 @@ describe("re-ingesting an item", () => {
     fixedTitle = "Fixed item, edited";
     const r = await run("alpha");
     expect(r.counts.fixed).toMatchObject({ kept: 1, queuedEnrich: 1 });
+  });
+});
+
+describe("duplicate detection", () => {
+  const insert = (id: string, url: string) =>
+    pool.query("INSERT INTO items (id, source, url, title, raw, content_hash) VALUES ($1, 'x', $2, 'Same', '{}', 'h')", [id, url]);
+
+  it("picks exactly one primary when copies of a story are enriched concurrently", async () => {
+    const ids = ["race-1", "race-2", "race-3", "race-4"];
+    for (const [n, id] of ids.entries()) await insert(id, `https://race.example/p?utm_source=${n}`);
+    // Hold each update for a moment, so every lookup runs before any update commits.
+    await pool.query(`
+      CREATE FUNCTION test_slow() RETURNS trigger AS $$ BEGIN PERFORM pg_sleep(0.3); RETURN NEW; END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER test_slow BEFORE UPDATE ON items FOR EACH ROW WHEN (NEW.id LIKE 'race-%') EXECUTE FUNCTION test_slow();`);
+    try {
+      await Promise.all(ids.map(() => pool.query("SELECT 1"))); // open enough connections up front
+      await Promise.all(ids.map((id) => enrichItem(id)));
+    } finally {
+      await pool.query("DROP TRIGGER test_slow ON items; DROP FUNCTION test_slow();");
+    }
+    const { rows } = await pool.query("SELECT id, duplicate_of FROM items WHERE id = ANY($1) ORDER BY id", [ids]);
+    const primaries = rows.filter((r) => r.duplicate_of === null);
+    expect(primaries).toHaveLength(1);
+    for (const r of rows) if (r.duplicate_of) expect(r.duplicate_of).toBe(primaries[0].id);
+  });
+
+  it("deletes duplicates along with their primary", async () => {
+    const { rows } = await pool.query("SELECT id FROM items WHERE id LIKE 'race-%' AND duplicate_of IS NULL");
+    await pool.query("DELETE FROM items WHERE id = $1", [rows[0].id]);
+    const left = await pool.query("SELECT count(*)::int AS n FROM items WHERE id LIKE 'race-%'");
+    expect(left.rows[0].n).toBe(0);
   });
 });
 

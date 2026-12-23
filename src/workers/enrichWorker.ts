@@ -68,6 +68,15 @@ export type EnrichResult = {
   entities?: number;
 };
 
+/** The primary item (not itself a duplicate) holding this canonical hash, other than self. */
+async function findPrimary(canonicalHash: string, selfId: string): Promise<string | null> {
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT id FROM items WHERE canonical_hash = $1 AND duplicate_of IS NULL AND id <> $2 LIMIT 1`,
+    [canonicalHash, selfId],
+  );
+  return rows[0]?.id ?? null;
+}
+
 export async function enrichItem(itemId: string): Promise<EnrichResult> {
   const res = await pool.query<{
     id: string;
@@ -90,29 +99,35 @@ export async function enrichItem(itemId: string): Promise<EnrichResult> {
   const canonical_url = canonicalizeUrl(String(item.url ?? ""));
   const canonical_hash = canonical_url ? sha1Hex(canonical_url) : null;
 
-  let duplicate_of: string | null = null;
-  if (canonical_hash) {
-    const { rows } = await pool.query<{ id: string }>(
-      `SELECT id FROM items WHERE canonical_hash = $1 AND duplicate_of IS NULL ORDER BY id ASC LIMIT 1`,
-      [canonical_hash],
-    );
-    const primaryId = rows[0]?.id ?? null;
-    if (primaryId && primaryId !== item.id) duplicate_of = primaryId;
-  }
-
   const entities = itemEntities(item.title, item.summary);
 
-  await pool.query(
-    `UPDATE items SET
-       canonical_url  = $2,
-       canonical_hash = $3,
-       duplicate_of   = $4,
-       entities       = $5::jsonb,
-       enriched_hash  = $6,
-       updated_at     = now()
-     WHERE id = $1`,
-    [item.id, canonical_url || null, canonical_hash || null, duplicate_of, JSON.stringify(entities), item.content_hash],
-  );
+  // Two copies of a story enriched at the same time can both find no primary; the unique
+  // index on primaries rejects the second, and a fresh lookup then finds the first.
+  let duplicate_of: string | null = null;
+  for (let attempt = 1; ; attempt++) {
+    duplicate_of = canonical_hash ? await findPrimary(canonical_hash, item.id) : null;
+    try {
+      await pool.query(
+        `UPDATE items SET
+           canonical_url  = $2,
+           canonical_hash = $3,
+           duplicate_of   = $4,
+           entities       = $5::jsonb,
+           enriched_hash  = $6,
+           updated_at     = now()
+         WHERE id = $1`,
+        [item.id, canonical_url || null, canonical_hash || null, duplicate_of, JSON.stringify(entities), item.content_hash],
+      );
+      break;
+    } catch (err) {
+      if (attempt >= 3 || (err as { code?: string }).code !== "23505") throw err;
+    }
+  }
+
+  if (duplicate_of) {
+    // If this item was a primary until now, its duplicates follow it to the new primary.
+    await pool.query("UPDATE items SET duplicate_of = $2 WHERE duplicate_of = $1", [item.id, duplicate_of]);
+  }
 
   await rescoreItemById(item.id);
 
