@@ -28,7 +28,7 @@ const args = process.argv.slice(2);
 // --topic <t>: record only the evaluation items for that topic (new items, without re-recording the rest).
 const ti = args.indexOf("--topic");
 const onlyTopic = ti >= 0 ? args[ti + 1] : undefined;
-const parts = args.filter((a, i) => a !== "--topic" && i !== ti + 1);
+const parts = ti >= 0 ? args.filter((_, i) => i !== ti && i !== ti + 1) : args;
 const want = (p: string) => parts.length === 0 || parts.includes(p);
 const evalItems = items.filter((it) => !onlyTopic || it.item.topic === onlyTopic);
 let n = 0;
