@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clusterStories, storySources, type StoryItem } from "../../src/core/stories.js";
-import { digestCustomId, formatStory, parseDigestCustomId, truncate } from "../../src/bot/digestView.js";
+import { digestCustomId, formatStory, parseDigestCustomId, truncate, truncateSentences } from "../../src/bot/digestView.js";
 
 const unit = (...xs: number[]) => {
   const n = Math.hypot(...xs);
@@ -53,6 +53,41 @@ describe("formatStory", () => {
 
   it("truncates on word boundaries with an ellipsis", () => {
     expect(truncate("one two three four", 10)).toBe("one two…");
+  });
+});
+
+describe("truncateSentences", () => {
+  const text = "React 20 ships a compiler. It removes most useMemo calls! Is that safe? Meta says yes.";
+
+  it("keeps the whole sentences that fit", () => {
+    expect(truncateSentences(text, 200)).toBe(text);
+    expect(truncateSentences(text, 60)).toBe("React 20 ships a compiler. It removes most useMemo calls!");
+    expect(truncateSentences(text, 30)).toBe("React 20 ships a compiler.");
+  });
+
+  it("doesn't take abbreviations or version numbers for the end of a sentence", () => {
+    const t = "Tools, e.g. bundlers, now support v1.2 of the spec. A second sentence follows here.";
+    expect(truncateSentences(t, 60)).toBe("Tools, e.g. bundlers, now support v1.2 of the spec.");
+  });
+
+  it("keeps a closing quote with its sentence", () => {
+    expect(truncateSentences('The team said "it is ready." Later they added more detail.', 40)).toBe('The team said "it is ready."');
+  });
+
+  it("cuts at a word, with an ellipsis, only when the first sentence is too long", () => {
+    expect(truncateSentences("One very long sentence without any end in sight at all", 20)).toBe("One very long…");
+  });
+});
+
+describe("formatStory summaries", () => {
+  it("end at a sentence boundary instead of mid-sentence", () => {
+    const sentence = "This sentence is exactly sixty characters long, more or less.";
+    const summary = Array.from({ length: 8 }, () => sentence).join(" ");
+    const item = { id: "a", source: "hn", url: "https://x.example", title: "T", engagement: null, published_at: null, copy_sources: [], vec: null };
+    const out = formatStory({ lead: item as never, members: [item as never] }, 1, summary);
+    const quoted = out.split("\n").find((l) => l.startsWith("> "))!;
+    expect(quoted.endsWith("more or less.")).toBe(true);
+    expect(quoted.length).toBeLessThanOrEqual(322);
   });
 });
 

@@ -22,6 +22,24 @@ export function truncate(text: string | null | undefined, max: number): string {
   return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
+/**
+ * Text that fits in max characters, ending at a sentence boundary: the whole sentences that
+ * fit. Only if not even the first sentence fits is it cut at a word, with "…".
+ */
+export function truncateSentences(text: string | null | undefined, max: number): string {
+  const t = (text ?? "").replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  // A sentence ends at . ! ? (optionally closed by a quote or bracket) before a space and a
+  // capital, digit or quote: "e.g. this" and "v1.2" don't end one.
+  const end = /[.!?]["'”’)\]]?(?= +["'“‘(]?[\p{Lu}\p{N}])/gu;
+  let cut = 0;
+  for (const m of t.slice(0, max + 1).matchAll(end)) {
+    const at = m.index + m[0].length;
+    if (at <= max) cut = at;
+  }
+  return cut > 0 ? t.slice(0, cut) : truncate(t, max);
+}
+
 /** Discord renders "[a](b)" as a link: keep brackets in titles from breaking it. */
 const linkText = (s: string) => s.replace(/[[\]]/g, "");
 
@@ -50,7 +68,7 @@ export function formatStory(s: Story, n: number, summary: string | null, now = D
     .filter(Boolean)
     .join(" · ");
   const lines = [`**${n}. [${itemTitle(lead)}](${lead.url})**`, meta];
-  if (summary) lines.push(`> ${truncate(summary, 320)}`);
+  if (summary) lines.push(`> ${truncateSentences(summary, 320)}`);
   const related = s.members.slice(1, 1 + MAX_RELATED);
   if (related.length) {
     const more = s.members.length - 1 - related.length;
@@ -63,7 +81,7 @@ export function formatStory(s: Story, n: number, summary: string | null, now = D
 /** Summary for a story: Claude's for multi-article stories, else the item's own. */
 async function storySummary(topic: string, s: Story): Promise<string | null> {
   const own = s.lead.ai_summary ?? null;
-  if (s.members.length < 2) return own ?? (truncate(s.lead.summary, 240) || null);
+  if (s.members.length < 2) return own ?? (truncateSentences(s.lead.summary, 240) || null);
   try {
     const combined = await summarizeStory(
       topic,
