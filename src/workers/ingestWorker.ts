@@ -1,5 +1,5 @@
 // src/workers/ingestWorker.ts
-import { makeWorker, getQueue } from "../queue/client.js";
+import { makeWorker, getQueue, DEFAULT_JOB_OPTS } from "../queue/client.js";
 import { JOBS, jobKey, type IngestJob } from "../queue/jobs.js";
 import { log } from "../util/logger.js";
 
@@ -48,7 +48,7 @@ async function persistAndQueue(n: NormalizedItem, topicLc: string): Promise<void
   await getQueue(JOBS.ENRICH).add(
     JOBS.ENRICH,
     { itemId: n.id },
-    { jobId: jobKey("enrich", n.id), removeOnComplete: 200, removeOnFail: 200 },
+    { ...DEFAULT_JOB_OPTS, jobId: jobKey("enrich", n.id) },
   );
 }
 

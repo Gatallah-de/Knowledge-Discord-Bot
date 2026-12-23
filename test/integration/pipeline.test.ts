@@ -8,8 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { pool, closePool } from "../../src/db/pg.js";
 import { runMigrations } from "../../src/db/migrate.js";
-import { closeQueueEvents, closeQueues, closeRedis, getQueue, getQueueEvents } from "../../src/queue/client.js";
-import { JOBS } from "../../src/queue/jobs.js";
+import { closeQueueEvents, closeQueues, closeRedis, DEFAULT_JOB_OPTS, getQueue, getQueueEvents } from "../../src/queue/client.js";
+import { JOBS, jobKey } from "../../src/queue/jobs.js";
 import { publishIngest } from "../../src/queue/publish.js";
 import { listDigestSchedules, scheduleDigest, unscheduleDigest } from "../../src/queue/schedule.js";
 import { startIngestWorker, type IngestResult } from "../../src/workers/ingestWorker.js";
@@ -208,5 +208,39 @@ describe("digests", () => {
     expect(schedules[0]).toMatchObject({ key: id, pattern: "30 8 * * *" });
     expect(await unscheduleDigest(id)).toBe(true);
     expect(await listDigestSchedules()).toHaveLength(0);
+  });
+});
+
+describe("failures", () => {
+  beforeAll(async () => {
+    // Make any enrichment of item 'boom' fail inside Postgres.
+    await pool.query(`
+      CREATE OR REPLACE FUNCTION test_boom() RETURNS trigger AS $$
+      BEGIN RAISE EXCEPTION 'boom'; END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER test_boom BEFORE UPDATE ON items
+        FOR EACH ROW WHEN (NEW.id = 'boom') EXECUTE FUNCTION test_boom();
+      INSERT INTO items (id, source, url, title, raw) VALUES ('boom', 'hn', 'https://boom.example', 'Boom', '{}');
+    `);
+  });
+
+  afterAll(async () => {
+    await pool.query(`DROP TRIGGER test_boom ON items; DROP FUNCTION test_boom(); DELETE FROM items WHERE id = 'boom';`);
+  });
+
+  it("retries failing enrich jobs, then records them once in failed_jobs", async () => {
+    const events = getQueueEvents(JOBS.ENRICH);
+    await events.waitUntilReady();
+    const job = await getQueue(JOBS.ENRICH).add(
+      JOBS.ENRICH,
+      { itemId: "boom" },
+      { ...DEFAULT_JOB_OPTS, jobId: jobKey("enrich", "boom"), backoff: { type: "fixed", delay: 100 } },
+    );
+    await expect(job.waitUntilFinished(events, 20_000)).rejects.toThrow(/boom/);
+    const finished = await getQueue(JOBS.ENRICH).getJob(job.id!);
+    expect(finished?.attemptsMade).toBe(3);
+    await new Promise((r) => setTimeout(r, 300)); // failed handler persists asynchronously
+    const { rows } = await pool.query(`SELECT error FROM failed_jobs WHERE queue = 'enrich' AND job_id = $1`, [job.id]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].error).toContain("boom");
   });
 });

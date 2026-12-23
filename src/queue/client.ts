@@ -3,6 +3,7 @@ import { Queue, Worker, QueueEvents, type JobsOptions, type Processor, type Work
 import * as IORedis from "ioredis";
 import { env } from "../config/env.js";
 import { pool } from "../db/pg.js";
+import { log } from "../util/logger.js";
 
 // Strong typing aliases
 type Redis = IORedis.Redis;
@@ -129,8 +130,11 @@ export function makeWorker<T>(
   });
 
   worker.on("failed", async (job, err) => {
-    console.error(`[queue:${name}] job failed id=${job?.id}`, err?.message);
-    if (job) await persistFailedJob(name, job, err);
+    if (!job) return;
+    // "failed" fires on every attempt; only record the job once it has run out of retries.
+    const final = job.attemptsMade >= (job.opts.attempts ?? 1);
+    log.warn({ queue: name, jobId: job.id, attempt: job.attemptsMade, final, err: err?.message }, "job failed");
+    if (final) await persistFailedJob(name, job, err);
   });
 
   worker.on("completed", (job) => {

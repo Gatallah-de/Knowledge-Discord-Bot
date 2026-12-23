@@ -189,6 +189,7 @@ export function startEnrichWorker() {
     );
   } catch (err: any) {
     log.error({ itemId, err: err?.message, stack: err?.stack }, "enrich:error");
+    throw err; // let BullMQ retry, then record it in failed_jobs
   }
 });
 }
