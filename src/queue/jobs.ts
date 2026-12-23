@@ -6,6 +6,7 @@ export const JOBS = {
   ENRICH: "enrich",
   BUILD_GRAPH: "build_graph",
   DIGEST_POST: "digest_post",
+  MAINTENANCE: "maintenance",
 } as const;
 
 export type JobName = typeof JOBS[keyof typeof JOBS];
@@ -44,8 +45,11 @@ export type DigestPostJob = {
   webhookUrl?: string;      // fallback to env.DIGEST_WEBHOOK_URL
 };
 
+/** Periodic upkeep; the job name selects the task. */
+export type MaintenanceJob = { task: "rescore"; hours?: number };
+
 /** Union for generic helpers */
-export type JobPayload = IngestJob | EnrichJob | GraphJob | DigestPostJob;
+export type JobPayload = IngestJob | EnrichJob | GraphJob | DigestPostJob | MaintenanceJob;
 
 /** ---- Type guards (optional helpers) ---- */
 export function isIngestJob(data: unknown): data is IngestJob {

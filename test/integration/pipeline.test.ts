@@ -18,6 +18,8 @@ import { enrichItem, startEnrichWorker } from "../../src/workers/enrichWorker.js
 import { startGraphWorker } from "../../src/workers/graphWorker.js";
 import { startDigestPosterWorker } from "../../src/workers/digestPosterWorker.js";
 import { stopWorkers } from "../../src/workers/index.js";
+import { RESCORE_SCHEDULER_ID, runMaintenance, syncMaintenanceSchedules } from "../../src/workers/maintenanceWorker.js";
+import { rescoreRecent } from "../../src/core/scoring.js";
 import { hn } from "../../src/sources/hn.js";
 import { devto } from "../../src/sources/devto.js";
 import type { NormalizedItem, SourceAdapter } from "../../src/sources/types.js";
@@ -180,6 +182,17 @@ describe("ingest → enrich → graph", () => {
     );
     expect(rows.filter((r) => r.duplicate_of !== null)).toHaveLength(1);
   });
+
+  it("scores the story on its primary, counting both sources", async () => {
+    const { rows } = await pool.query(
+      `SELECT duplicate_of, score, score_details FROM items WHERE source IN ('fake_a', 'fake_b')`,
+    );
+    const primary = rows.find((r) => r.duplicate_of === null)!;
+    const dup = rows.find((r) => r.duplicate_of !== null)!;
+    expect(primary.score_details.sources).toEqual(["fake_a", "fake_b"]);
+    expect(primary.score_details.crossSource).toBeGreaterThan(0);
+    expect(dup.score).toBeNull();
+  });
 });
 
 describe("re-ingesting an item", () => {
@@ -241,6 +254,33 @@ describe("duplicate detection", () => {
     await pool.query("DELETE FROM items WHERE id = $1", [rows[0].id]);
     const left = await pool.query("SELECT count(*)::int AS n FROM items WHERE id LIKE 'race-%'");
     expect(left.rows[0].n).toBe(0);
+  });
+});
+
+describe("rescoring", () => {
+  it("lowers stored scores as items age", async () => {
+    const score = async () => (await pool.query("SELECT score FROM items WHERE id = 'fixed-1'")).rows[0].score;
+    const before = await score();
+    const tomorrow = new Date(Date.now() + 24 * 3_600_000);
+    expect(await rescoreRecent(24 * 30, 2, tomorrow)).toBeGreaterThan(2); // pages through all items
+    expect(await score()).toBeLessThan(before);
+    await rescoreRecent(24 * 30);
+    expect(await score()).toBeCloseTo(before, 2);
+  });
+
+  it("runs as a maintenance job", async () => {
+    expect(await runMaintenance({ task: "rescore" })).toMatchObject({ task: "rescore" });
+  });
+
+  it("keeps one rescore scheduler, updated or removed to match the config", async () => {
+    const q = getQueue(JOBS.MAINTENANCE);
+    await syncMaintenanceSchedules(30);
+    await syncMaintenanceSchedules(15);
+    const all = await q.getJobSchedulers();
+    expect(all.map((x) => x.key)).toEqual([RESCORE_SCHEDULER_ID]);
+    expect(Number(all[0].every)).toBe(15 * 60_000);
+    await syncMaintenanceSchedules(0);
+    expect(await q.getJobSchedulers()).toEqual([]);
   });
 });
 
