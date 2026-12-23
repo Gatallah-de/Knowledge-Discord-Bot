@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Lint, typecheck, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Audit production dependencies (high and above)
+        run: npm audit --omit=dev --audit-level=high
+
+  docker-smoke:
+    name: Docker image + compose smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the stack (no Discord token)
+        run: docker compose up -d --build
+      - name: Bot container runs migrations against compose Postgres
+        run: |
+          for i in $(seq 1 45); do
+            if docker compose logs bot 2>&1 | grep -q "\[db\] Migration completed"; then
+              echo "migration ok"; exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+      - name: Schema exists
+        run: |
+          tables=$(docker compose exec -T postgres psql -U postgres -d knowbot -Atc \
+            "select count(*) from pg_tables where schemaname='public' and tablename in ('items','nodes','edges','failed_jobs')")
+          test "$tables" = "4"
+      - name: Native canvas works in the runtime image
+        run: docker compose run --rm --no-deps bot node -e "import('canvas').then(c => c.createCanvas(8,8).toBuffer('image/png'))"
+      - if: always()
+        run: docker compose down -v

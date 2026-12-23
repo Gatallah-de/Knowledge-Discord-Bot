@@ -1,181 +1,119 @@
 # Knowledge Discord Bot
 
-A TypeScript-powered Discord bot that ingests news/data sources, extracts entities & topics, and provides tools to inspect and visualize them.  
+[![CI](https://github.com/Gatallah-de/Knowledge-Discord-Bot/actions/workflows/ci.yml/badge.svg)](https://github.com/Gatallah-de/Knowledge-Discord-Bot/actions/workflows/ci.yml)
 
-Built with **discord.js v14**, **BullMQ**, **Postgres**, **Redis**, and **graphology**.
+A TypeScript Discord bot that ingests tech news for a topic from several sources, deduplicates and scores
+the items, extracts entities, builds an entity co-occurrence graph, and serves it all through slash commands.
 
----
+Built with **discord.js 14**, **BullMQ** on **Redis**, **PostgreSQL**, and **graphology** + **node-canvas** for graph images.
 
-## 🔧 Commands
-
-All commands are registered as **slash commands**.
-
-- `/entities topic:<topic> [limit]`  
-  Show recent items for a topic with extracted entities and topics.  
-  - Preview is truncated to fit Discord’s 2000 char limit  
-  - Full JSON dump is attached as a `.json` file
-
-- `/graph`  
-  Render a graph of entities and relationships as a PNG using ForceAtlas2 layout.
-
-- `/digest`  
-  Fetch and summarize the most recent items for a topic.
-
-- `/sources`  
-  List or configure the sources being ingested.
-
-- `/inspect`  
-  Debug command to inspect raw ingested items.
-
-- `/schedule` (**admin-only**)  
-  Manage scheduled jobs (requires Administrator permission or configured admin roles/channels).
+> **Status: under active rewrite.** This is the M0 (hygiene) state: it builds, lints, tests and runs in Docker,
+> but the pipeline still has known bugs (see [Known issues](#known-issues)). They are addressed milestone by milestone.
 
 ---
 
-## 🛠 Architecture
+## Commands
 
-- **Bot (src/bot)**  
-  Handles slash command registration and routing. Commands live in `src/bot/commands`.
+| Command | What it does |
+|---|---|
+| `/digest topic [window] [sources]` | Queues an ingest for the topic, then shows the top-scored items with Prev/Next/Refresh buttons |
+| `/graph topic [max] [format] [window]` | Entity co-occurrence graph as text, or as a PNG (ForceAtlas2 layout, Louvain communities) |
+| `/entities topic [limit]` | Debug: recent items with extracted entities; full rows attached as JSON |
+| `/inspect id` | Debug: one stored item, including canonical URL, duplicate link and score |
+| `/sources` | Lists registered and enabled sources |
+| `/schedule topic sources window when` | Admin only: schedules a digest post to a webhook |
 
-- **Guards (src/bot/guards)**  
-  `admin.ts` implements admin access:  
-  ✔ Allowed channels (`ADMIN_CHANNEL_IDS`)  
-  ✔ Allowed roles (`ADMIN_ROLE_IDS`)  
-  ✔ Administrator permission  
+Commands are registered on every startup: to `DEV_GUILD_ID` if set (instant), otherwise globally (can take up to an hour).
 
-- **Queues & Workers (src/queue, src/workers)**  
-  - Redis-backed queues with BullMQ  
-  - Shared connection management  
-  - `makeWorker()` sets concurrency, error handling, and persists failed jobs into Postgres (`failed_jobs` table)
+## Architecture
 
-- **Database**  
-  - Postgres stores `items`, `entities`, and job failures  
-  - Query examples in `/entities` command (recent items for a topic)
+```
+Discord ──▶ bot (src/bot) ──publish──▶ [ingest] ──▶ [enrich] ──▶ [build_graph]
+                │                         │            │              │
+                └──────── reads ──────────┴── Postgres: items, nodes, edges, failed_jobs
+```
 
-- **Graph Rendering (src/graph/renderImage.ts)**  
-  - Graphology + ForceAtlas2 + Louvain community detection  
-  - Renders a PNG via node-canvas with color-coded nodes, edges, and labels
+- **Sources** (`src/sources`): Hacker News (Algolia), Google News RSS, GitHub search, Reddit, behind one adapter registry.
+- **Queues and workers** (`src/queue`, `src/workers`): BullMQ on Redis. The bot process runs all workers in-process.
+- **Enrichment**: URL canonicalization, duplicate detection, entity extraction, scoring (recency, engagement, cross-source).
+- **Graph** (`src/core/graph.ts`, `src/graph/renderImage.ts`): `MENTIONS` and `CO_OCCURS` edges, rendered to PNG.
+- **Schema** (`src/db/schema.sql`): idempotent; applied automatically at startup.
 
----
+## Running locally
 
-## 🚀 Quickstart
+Requires Node 22 (see `.nvmrc`) and Docker.
 
-### 1. Install dependencies
 ```bash
-npm install
-````
+cp .env.example .env          # then set DISCORD_TOKEN and DISCORD_APP_ID
+npm ci
+```
 
-### 2. Start services
+**Option A: everything in Docker**
+
+```bash
+docker compose up -d --build
+docker compose logs -f bot
+```
+
+**Option B: infrastructure in Docker, bot on the host (hot reload)**
 
 ```bash
 docker compose up -d postgres redis
-```
-
-### 3. Build the project
-
-```bash
-npm run build
-```
-
-### 4. Register slash commands
-
-```bash
-npm run register
-```
-
-* Uses `DEV_GUILD_ID` for fast guild registration in dev
-* Falls back to global registration (can take up to 1 hour)
-
-### 5. Run the bot
-
-```bash
 npm run dev
 ```
 
-### 6. Run workers
+The compose project is called `knowledge-bot` and has its own network and volumes, so it can run beside other
+stacks. Postgres and Redis are published on **127.0.0.1 only**, on ports `55432` and `56379` by default, chosen to
+avoid clashing with a local Postgres or Redis. Override them with `KB_PG_PORT` and `KB_REDIS_PORT` in `.env`.
+The `bot` container needs no published ports (Discord bots only make outbound connections).
 
-```bash
-npm run workers
-```
+## Configuration
 
----
+All variables are documented in [`.env.example`](.env.example). Enabled sources and scoring weights live in
+[`src/config/sources.yml`](src/config/sources.yml).
 
-## 🔑 Environment Variables
+## Development
 
-Create `.env` (from `.env.example`):
+| Script | Purpose |
+|---|---|
+| `npm run dev` | Run the bot and workers with `tsx` |
+| `npm run build` | Compile to `dist/` and copy runtime assets (`schema.sql`, `sources.yml`) |
+| `npm start` | Run the compiled build |
+| `npm run lint` | ESLint (flat config, typescript-eslint) |
+| `npm run typecheck` | Type-check `src/`, `scripts/` and `test/` |
+| `npm test` | Unit tests (Vitest) |
 
-```ini
-DISCORD_TOKEN=your-bot-token
-DISCORD_APP_ID=your-app-id
-PG_URL=postgres://postgres:postgres@localhost:5432/knowledgebot
-REDIS_URL=redis://localhost:6379
-NODE_ENV=development
+CI (GitHub Actions) runs lint, typecheck, tests, the build and a production-dependency audit, then builds the
+Docker image and smoke-tests the compose stack (the bot container must migrate the database).
 
-# optional
-DEV_GUILD_ID=123456789012345678
+`scripts/` holds one-off maintenance tools, run with `npx tsx scripts/<name>.ts`.
 
-# Admin control
-ADMIN_ROLE_IDS=123456789012345678,987654321098765432
-ADMIN_CHANNEL_IDS=123456789012345678
-```
+## Known issues
 
-⚠️ Never commit your real `.env`. Only commit `.env.example`.
+Found in the audit; tests marked `it.fails` document some of them and get flipped as fixes land.
 
----
+- Hacker News ingestion fails for every item (the fetcher and normalizer don't match).
+- Reddit's anonymous API returns 403. Reddit will be replaced by Lobsters, dev.to and generic RSS feeds.
+- Google News returns at most 1, 7 or 30 items (the window is passed as the limit).
+- Cross-source duplicate detection fails on a unique index, and the enrich worker swallows the error.
+- Fixed job IDs mean repeated `/digest` calls for the same topic don't re-ingest.
+- Entity extraction is an n-gram heuristic, and topic matching is a substring match.
+- `/schedule` can't post: `DIGEST_WEBHOOK_URL` is never read into the config.
+- BullMQ 5 pulls in `cron-parser` and `semver` versions with moderate advisories; fixed by the BullMQ 6 upgrade in M1.
 
-## 📜 Scripts
+## Roadmap
 
-From `package.json`:
+1. **M0, hygiene**: CI, lint, tests, Docker, accurate docs *(this state)*
+2. **M1, foundation**: validated config, real migrations, tested source adapters (HN fixed; Lobsters, dev.to and RSS added; Reddit removed), integration tests
+3. **M2, pipeline correctness**: topics as a relation, working dedupe, refreshable jobs, incremental graph
+4. **M3, intelligence**: LLM entity extraction and summaries (cached per item, monthly cost cap), pgvector embeddings for topic matching and clustering
+5. **M4, Discord UX**: clustered digests, `/ask` with citations, `/follow` subscriptions, rate limits
+6. **M5, ship**: self-hosted deployment, monitoring, demo
 
-```jsonc
-{
-  "build": "tsc",
-  "dev": "tsx src/bot/index.ts",
-  "workers": "node dist/workers/index.js",
-  "register": "node dist/bot/commands/register.js"
-}
-```
+## Invite
 
----
+[Invite the bot to your server](https://discord.com/oauth2/authorize?client_id=1411792098641842246)
 
-## 🐞 Troubleshooting
+## License
 
-* **`Invalid Form Body: content must be ≤ 2000`**
-  → Fixed by chunking or sending full JSON as attachment (`/entities`).
-
-* **Ephemeral replies deprecated**
-  → Use `flags: MessageFlags.Ephemeral` instead of `ephemeral: true`.
-
-* **Redis import error (`not constructable`)**
-  → Use namespace import with a constructor shim under NodeNext:
-
-  ```ts
-  import * as IORedis from "ioredis";
-  type Redis = IORedis.Redis;
-  const RedisCtor: new (url: string) => Redis = (IORedis as any).default ?? (IORedis as any);
-  const client = new RedisCtor(process.env.REDIS_URL!);
-  ```
-
-* **Slash commands not appearing**
-
-  * If `DEV_GUILD_ID` is set → available instantly in that guild
-  * If not → global registration can take up to 1 hour
-
----
-
-## 🔒 Security
-
-* Do not commit `.env`
-* Rotate leaked tokens immediately in the Discord Developer Portal
-* Validate and sanitize user input (topics, URLs) to prevent abuse
-
----
-
-## Invite Synapse
-[Click here to invite Synapse to your server] (https://discord.com/oauth2/authorize?client_id=1411792098641842246)
-
----
-
-## 📄 License
-
-MIT (unless specified otherwise).
+[MIT](LICENSE)
