@@ -1,0 +1,96 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 2000,
+    "thinking": {
+      "type": "disabled"
+    },
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "enum": [
+                "tech",
+                "news",
+                "gaming",
+                "science",
+                "other"
+              ]
+            },
+            "aliases": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "match_terms": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "aliases",
+            "match_terms"
+          ]
+        }
+      }
+    },
+    "system": [
+      {
+        "type": "text",
+        "text": "You classify the topic a user asked a Discord news digest bot for. The type decides which sources the bot searches and how it judges whether a news item is about the topic.\n\nTypes:\n- tech: software and computing: languages, frameworks, libraries, tools, protocols, cloud services, developer platforms, open-source projects (\"react\", \"kubernetes\", \"rust\", \"postgresql\", \"github copilot\").\n- news: current affairs: countries, regions and cities, politics and elections, governments, companies and organizations, public figures (\"germany\", \"eu elections\", \"nato\", \"volkswagen\", \"angela merkel\").\n- gaming: video games, game series, consoles, studios and esports (\"zelda\", \"elden ring\", \"nintendo switch\", \"valve\").\n- science: science and space: research fields, missions, telescopes, space agencies, discoveries (\"jwst\", \"crispr\", \"mars rover\", \"quantum computing research\", \"esa\").\n- other: anything else: sports, entertainment, hobbies, food, culture (\"football\", \"taylor swift\", \"sourdough\").\n\nWhen a topic could be two types, pick what a person asking a news digest for it most likely means: \"rust\" is the language (tech), \"python\" the language (tech), \"apple\" the company (news), \"jaguar\" the car maker (news).\n\naliases: other names the topic goes by in news text, lowercase, at most 6: abbreviations and full names (\"jwst\" ↔ \"james webb space telescope\"), and its usual name in German and in Arabic when it is a place, organization, person or event that has one (\"germany\" → \"deutschland\", \"ألمانيا\"). Leave out the topic itself, misspellings, and names of other things. Software usually has no aliases worth listing.\n\nmatch_terms: only when the topic is a country or another region (a state, province, city or a region such as \"middle east\"): words that mark a news item as possibly about it, lowercase, each in English, German and Arabic where it has a name there:\n- its adjective and demonym forms, including the inflected forms used in running text (\"germany\" → \"german\", \"germans\", \"deutsch\", \"deutsche\", \"deutschen\", \"deutscher\", \"deutsches\", \"ألماني\", \"ألمانية\", \"الألمانية\", \"الألمان\");\n- its main regions: for a country, every first-level division (state, province, region), for example all 16 German states (\"bavaria\", \"bayern\", \"بافاريا\", \"north rhine-westphalia\", \"nordrhein-westfalen\", ...);\n- its largest cities, about 10 (\"berlin\", \"munich\", \"münchen\", \"ميونخ\", ...).\nLeave out the topic itself and its aliases. For any topic that is not a place, return [].\n\nReturn JSON: {\"type\": \"...\", \"aliases\": [...], \"match_terms\": [...]}.",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "topic: python"
+      }
+    ]
+  },
+  "status": 200,
+  "response": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011CiKW7cdWs35kwb5giFo6v",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"type\":\"tech\",\"aliases\":[],\"match_terms\":[]}"
+      }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+      "input_tokens": 10,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 1190,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "output_tokens": 24,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "service_tier": "standard",
+      "inference_geo": "global",
+      "speed": "standard"
+    },
+    "diagnostics": null
+  }
+}

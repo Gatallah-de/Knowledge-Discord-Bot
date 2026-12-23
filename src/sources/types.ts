@@ -10,6 +10,8 @@ export type SearchParams = {
   type?: string;
   /** Other names of the topic, also matched where a source filters text itself (feeds). */
   aliases?: string[];
+  /** For place topics: adjectives, regions and cities, matched by feeds like aliases. */
+  matchTerms?: string[];
 };
 
 /** Injected dependencies: lets contract tests replay recorded responses. */

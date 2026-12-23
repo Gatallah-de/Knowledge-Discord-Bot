@@ -93,7 +93,10 @@ flowchart LR
 
   A feed keeps entries that mention the topic or one of the other names Claude gave it when classifying the topic
   (in a German or Arabic feed, its German or Arabic name; Arabic is matched inside words, which take attached
-  prefixes). Items from a German or Arabic feed are summarized in English, with English entity names, so they match
+  prefixes). For a place, Claude also gives match terms when classifying it, in English, German and Arabic: its
+  adjective and demonym forms with their inflections ("german", "deutschen"), its first-level regions (all 16 states
+  for `germany`) and its largest cities. A feed entry naming one reaches the topic, and Claude's relevance check then
+  decides, as for any item (Berlin and Bavaria are inside Germany; "German shepherd" is not about it). Items from a German or Arabic feed are summarized in English, with English entity names, so they match
   topics and appear in the graph like any other. Feeds may be RSS 2.0, RSS 1.0 (RDF, as Deutsche Welle's is) or Atom.
 - **Queues and workers** (`src/queue`, `src/workers`): BullMQ on Redis; the bot process runs all workers. Jobs are
   only added in `src/queue/enqueue.ts`, which deduplicates with keys that are released when a job finishes: a repeated
@@ -215,7 +218,7 @@ recorded calls:
 |---|---|---|---|
 | Item analysis | once per new item content | $0.00009 | $0.00024 |
 | Story summary | once per multi-article story | $0.00014 | |
-| Topic classification | once per topic | $0.00004 | $0.00012 |
+| Topic classification | once per topic | $0.00004 | $0.0003 (a country, with its match terms) |
 | Place check | once per news topic that is not a region; once per place for a region topic | $0.00002 | $0.00010 |
 | `/ask` | per question | $0.00012 | $0.00017 |
 

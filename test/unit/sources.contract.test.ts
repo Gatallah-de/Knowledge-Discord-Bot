@@ -219,10 +219,18 @@ describe("rss", () => {
     it("reads an RSS 1.0 feed such as Deutsche Welle's", async () => {
       const dw = [{ name: "Deutsche Welle", url: "https://dw.example/rdf", types: ["news"] }];
       const { ctx } = testContext([{ match: "https://dw.example/rdf", file: "rss1-dw-feed.xml" }]);
-      const items = await createRssAdapter(dw).search({ ...params, topic: "germany", type: "news", aliases: ["saxony-anhalt"] }, ctx);
+      const items = await createRssAdapter(dw).search({ ...params, topic: "germany", type: "news", matchTerms: ["saxony-anhalt"] }, ctx);
       expect(items.map((i) => i.title)).toEqual(["AfD remigration plans in Saxony-Anhalt: How far can they go?"]);
       expectWellFormed(items, "rss");
       expect(items[0].raw).toMatchObject({ feed: "Deutsche Welle", entry_id: expect.stringContaining("dw.com/en/afd-remigration") });
+    });
+
+    it("widens the match with a place's terms: adjectives, regions, cities", async () => {
+      const { ctx } = testContext(typedRoutes);
+      const without = await createRssAdapter(typed).search({ ...germany, aliases: [] }, ctx);
+      expect(without).toEqual([]); // neither text names "germany" itself
+      const items = await createRssAdapter(typed).search({ ...germany, aliases: [], matchTerms: ["deutschland", "الألماني"] }, ctx);
+      expect(items.map((i) => i.title)).toEqual(["Bundestag beschließt den Haushalt für 2027", "المستشار الألماني يزور القاهرة لبحث التعاون الاقتصادي"]);
     });
 
     it("matches the topic's German and Arabic names, Arabic with attached prefixes", async () => {

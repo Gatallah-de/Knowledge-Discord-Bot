@@ -72,7 +72,7 @@ export async function runIngest(job: IngestJob, deps: IngestDeps = {}): Promise<
   for (const key of keys) {
     const c: SourceCounts = (counts[key] = { fetched: 0, kept: 0, outsideWindow: 0, queuedEnrich: 0 });
     try {
-      const params = { topic, window: job.window, limit: PER_SOURCE_LIMIT, type: info.type, aliases: info.aliases };
+      const params = { topic, window: job.window, limit: PER_SOURCE_LIMIT, type: info.type, aliases: info.aliases, matchTerms: info.matchTerms };
       const items = await sources.get(key)!.search(params, ctx);
       c.fetched = items.length;
       const now = ctx.now();

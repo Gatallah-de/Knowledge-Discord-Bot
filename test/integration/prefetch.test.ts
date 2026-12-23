@@ -82,7 +82,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await pool.query("DELETE FROM items; DELETE FROM topic_fetches; DELETE FROM subscriptions; DELETE FROM digest_snapshots");
   await pool.query(
-    "INSERT INTO topic_types (topic, type, decided_by) VALUES ($1, 'tech', 'user') ON CONFLICT (topic) DO UPDATE SET type = 'tech'",
+    "INSERT INTO topic_types (topic, type, decided_by, match_terms) VALUES ($1, 'tech', 'user', '{}') ON CONFLICT (topic) DO UPDATE SET type = 'tech', match_terms = '{}'",
     [TOPIC],
   );
   clearTopicTypeCache();
