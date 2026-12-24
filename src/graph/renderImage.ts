@@ -147,6 +147,7 @@ export async function renderGraphPNG(
 
   // 8) Prepare canvas
   const W = O.width, H = O.height, P = O.padding;
+  const TOP = P + (O.legend.length ? 28 : 0); // room for the legend
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#0f1115"; ctx.fillRect(0, 0, W, H);
@@ -160,33 +161,15 @@ export async function renderGraphPNG(
   });
   if (!isFinite(eMin)) { eMin = 1; eMax = 1; }
 
-  // 9) Cluster names, behind everything else, at the center of their members
-  for (const c of O.clusters) {
-    const pts = c.members.filter((m) => g.hasNode(m)).map((m) => [
-      scale(Number(g.getNodeAttribute(m, "x") ?? 0), minX, maxX, P, W - P),
-      scale(Number(g.getNodeAttribute(m, "y") ?? 0), minY, maxY, P, H - P),
-    ]);
-    if (pts.length < 2) continue;
-    const x = pts.reduce((a, p) => a + p[0], 0) / pts.length;
-    const y = pts.reduce((a, p) => a + p[1], 0) / pts.length;
-    (ctx as any).font = "italic 22px sans-serif";
-    (ctx as any).textAlign = "center";
-    (ctx as any).textBaseline = "middle";
-    const name = ellipsize(c.name, 40);
-    const half = ((ctx as any).measureText(name).width as number) / 2;
-    (ctx as any).fillStyle = "rgba(226,232,240,0.30)";
-    (ctx as any).fillText(name, Math.min(Math.max(x, half + 4), W - half - 4), Math.min(Math.max(y, 16), H - 16));
-  }
-
   // 10) Draw edges, neutral, stronger links more opaque
   ctx.lineWidth = 1;
   g.forEachEdge((_id, attrs: any, src: string, dst: string) => {
     const w = Number(attrs.weight ?? 1);
 
     const sx = scale(Number(g.getNodeAttribute(src, "x") ?? 0), minX, maxX, P, W - P);
-    const sy = scale(Number(g.getNodeAttribute(src, "y") ?? 0), minY, maxY, P, H - P);
+    const sy = scale(Number(g.getNodeAttribute(src, "y") ?? 0), minY, maxY, TOP, H - P);
     const dx = scale(Number(g.getNodeAttribute(dst, "x") ?? 0), minX, maxX, P, W - P);
-    const dy = scale(Number(g.getNodeAttribute(dst, "y") ?? 0), minY, maxY, P, H - P);
+    const dy = scale(Number(g.getNodeAttribute(dst, "y") ?? 0), minY, maxY, TOP, H - P);
 
     const a = scale(w, eMin, eMax, O.edgeMinOpacity, O.edgeMaxOpacity);
     ctx.strokeStyle = `rgba(148,163,184,${a.toFixed(3)})`;
@@ -209,7 +192,7 @@ export async function renderGraphPNG(
   // 11) Draw nodes, colored by entity type
   g.forEachNode((n, attrs: any) => {
     const x = scale(Number(attrs.x ?? 0), minX, maxX, P, W - P);
-    const y = scale(Number(attrs.y ?? 0), minY, maxY, P, H - P);
+    const y = scale(Number(attrs.y ?? 0), minY, maxY, TOP, H - P);
     const w = Number(attrs.weight ?? g.degree(n));
     const r = Math.max(
       O.nodeMinRadius,
@@ -231,6 +214,33 @@ export async function renderGraphPNG(
   // label, else the spot that overlaps least.
   type Box = { x1: number; y1: number; x2: number; y2: number };
   const placed: Box[] = [];
+
+  // Cluster names first, just above the cluster (below it when there's no room), so node
+  // labels keep clear of them.
+  for (const c of O.clusters) {
+    const pts = c.members.filter((m) => g.hasNode(m)).map((m) => [
+      scale(Number(g.getNodeAttribute(m, "x") ?? 0), minX, maxX, P, W - P),
+      scale(Number(g.getNodeAttribute(m, "y") ?? 0), minY, maxY, TOP, H - P),
+    ]);
+    if (pts.length < 2) continue;
+    (ctx as any).font = "italic 15px sans-serif";
+    (ctx as any).textBaseline = "top";
+    (ctx as any).textAlign = "left";
+    const name = ellipsize(c.name, 48);
+    const wpx = (ctx as any).measureText(name).width as number;
+    const h = 18;
+    const cx = (Math.min(...pts.map((p) => p[0])) + Math.max(...pts.map((p) => p[0]))) / 2;
+    const top = Math.min(...pts.map((p) => p[1])) - O.nodeMaxRadius - h - 8;
+    const y = top >= TOP - 20 ? top : Math.max(...pts.map((p) => p[1])) + O.nodeMaxRadius + 22;
+    const x = Math.min(Math.max(cx - wpx / 2, 4), W - wpx - 4);
+    const box = { x1: x, y1: Math.min(Math.max(y, 2), H - h - 2), x2: x + wpx, y2: Math.min(Math.max(y, 2), H - h - 2) + h };
+    (ctx as any).lineWidth = 3;
+    (ctx as any).strokeStyle = "rgba(15,17,21,0.92)";
+    (ctx as any).strokeText(name, box.x1, box.y1);
+    (ctx as any).fillStyle = "rgba(226,232,240,0.62)";
+    (ctx as any).fillText(name, box.x1, box.y1);
+    placed.push(box);
+  }
   const overlap = (a: Box, b: Box) =>
     Math.max(0, Math.min(a.x2, b.x2 + O.minLabelGap) - Math.max(a.x1, b.x1 - O.minLabelGap)) *
     Math.max(0, Math.min(a.y2, b.y2 + O.minLabelGap) - Math.max(a.y1, b.y1 - O.minLabelGap));
@@ -240,7 +250,7 @@ export async function renderGraphPNG(
       label: ellipsize((g.getNodeAttribute(n, "label") as string) ?? n, O.maxLabelLen),
       w: Number(g.getNodeAttribute(n, "weight") ?? g.degree(n)),
       x: scale(Number(g.getNodeAttribute(n, "x") ?? 0), minX, maxX, P, W - P),
-      y: scale(Number(g.getNodeAttribute(n, "y") ?? 0), minY, maxY, P, H - P),
+      y: scale(Number(g.getNodeAttribute(n, "y") ?? 0), minY, maxY, TOP, H - P),
       color: String(g.getNodeAttribute(n, "color") ?? DEFAULT_NODE),
     }))
     .sort((a, b) => b.w - a.w);
