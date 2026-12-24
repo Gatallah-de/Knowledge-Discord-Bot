@@ -1,0 +1,93 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 300,
+    "thinking": {
+      "type": "disabled"
+    },
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "names": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "cluster": {
+                    "type": "integer",
+                    "description": "{minimum: -9007199254740991, maximum: 9007199254740991}"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "cluster",
+                  "name"
+                ]
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "names"
+          ]
+        }
+      }
+    },
+    "system": [
+      {
+        "type": "text",
+        "text": "You name the clusters of an entity network in a Discord news bot. Each cluster is a group of entities (people, organizations, places, products, technologies) that the stories about one topic often mention together.\n\nYou receive the topic and, for each cluster, its entities (most mentioned first) and a few titles of stories behind its links.\n\nReturn JSON with one field, names: one entry per cluster, {cluster: its number, name}. A name is 2 to 5 words saying what ties the cluster together, such as \"EV battery supply chain\", \"Champions League final\" or \"Rust in the Linux kernel\".\n\nRules:\n- Base each name on the entities and titles given; never invent events.\n- Do not repeat the topic itself unless it is needed to make sense.\n- Plain wording in title case or sentence case; no quotes, no emoji, no trailing period.",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "topic: germany\n\ncluster 1\nentities: Alternative for Germany, Saxony-Anhalt, CDU, Bundestag, Federal Constitutional Court\nstory: AfD leads Saxony-Anhalt poll ahead of state election\nstory: Bundestag debates ban procedure against AfD\n\ncluster 2\nentities: Lockheed Martin, Rafael, North Rhine-Westphalia, Bundeswehr\nstory: North Rhine-Westphalia holds talks with Lockheed Martin and Rafael on defence investment"
+      }
+    ]
+  },
+  "status": 200,
+  "response": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011CiKwZW7z3mq8MVwVgh56N",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"names\":[{\"cluster\":1,\"name\":\"AfD in German state politics\"},{\"cluster\":2,\"name\":\"Defence investment in North Rhine-Westphalia\"}]}"
+      }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+      "input_tokens": 186,
+      "cache_creation_input_tokens": 582,
+      "cache_read_input_tokens": 0,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 582,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "output_tokens": 61,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "service_tier": "standard",
+      "inference_geo": "global",
+      "speed": "standard"
+    },
+    "diagnostics": null
+  }
+}

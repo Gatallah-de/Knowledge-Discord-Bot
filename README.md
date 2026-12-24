@@ -26,7 +26,7 @@ local sentence embeddings (**transformers.js**), and **graphology** + **node-can
 ![Entity graph for "react" over 7 days, rendered by /graph](docs/img/graph-react.png)
 
 *`/graph topic:react format:network window:7d` on live data (December 2026): entities Claude found in a week of
-React stories (never React itself), sized by how many stories mention them, colored by community; entities
+React stories (never React itself), sized by how many stories mention them, colored by type, with Claude's cluster names; entities
 with no link to another are listed under the image instead.*
 
 ## Commands
@@ -36,7 +36,7 @@ with no link to another are listed under the image instead.*
 | `/digest topic [window] [sources] [type]` | The topic's top stories (from its type's sources unless `sources` is given): articles about the same thing are grouped across sources, each story gets one summary; Prev/Next/Refresh buttons |
 | `/ask question [topic]` | Answers from the stored stories only, citing them as [1], [2]…; says so when they don't cover the question |
 | `/follow add|remove|list` | A channel gets a topic's digest every day at an hour (UTC); `add` takes `type` too. Defaults to members with Manage Channels; adjustable in Server Settings → Integrations |
-| `/graph topic [format] [window] [max]` | Default `chart`: the top 10 entities in the window (default 7d) as a ranked bar chart, by stories mentioning them, colored by type (person, organization, place, product/technology, other), with ↑/↓ against the window of the same length before. `network`: the co-occurrence graph as a PNG (ForceAtlas2 layout, Louvain communities), linked entities drawn and labelled, the rest listed as "Also mentioned"; `text`: the same as text |
+| `/graph topic [format] [window] [max]` | Default `chart`: the top 10 entities in the window (default 7d) as a ranked bar chart, by stories mentioning them, colored by type (person, organization, place, product/technology, other), with ↑/↓ against the window of the same length before. `network`: the co-occurrence graph as a PNG (ForceAtlas2 layout), colored by entity type, linked entities drawn and labelled, the rest listed as "Also mentioned"; its Louvain clusters are named by Claude once per set of members. `text`: the named clusters, then the links by strength, each with its strongest shared story |
 | `/trends topic [window]` | The entities whose mentions rose most against the window of the same length before (default 7d), each with its count change, a per-day sparkline and its best story in the window |
 | `/entity name topic [window]` | A card about one entity in the topic's stories (default 7d): Claude's two or three sentences on what they say about it (cached per entity, topic and window until new stories arrive), related entities and the latest 3 stories. `name` autocompletes from the stored entities |
 | `/entities topic [limit]` | Debug: recent items with extracted entities; full rows attached as JSON |
@@ -244,6 +244,7 @@ recorded calls:
 | Place check | once per news topic that is not a region; once per place for a region topic | $0.00002 | $0.00010 |
 | `/ask` | per question | $0.00012 | $0.00017 |
 | `/entity` summary | per entity, topic and window; again when new stories arrive | $0.00016 | $0.00019 |
+| Cluster names | once per set of cluster members, all of a network's new clusters in one call | $0.00012 | |
 
 Every result is cached, so a refreshed digest or a repeated post costs nothing. `/status` shows the month's spend;
 the cap (`LLM_MONTHLY_BUDGET_USD`, default $5) is checked before every call, and past it the bot falls back to

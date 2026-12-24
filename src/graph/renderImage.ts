@@ -2,9 +2,8 @@
 import { createCanvas } from "canvas";
 import { UndirectedGraph } from "graphology";
 import forceAtlas2 from "graphology-layout-forceatlas2";
-import louvain from "graphology-communities-louvain";
 
-export type GNode = { id: string; label: string; weight?: number };
+export type GNode = { id: string; label: string; weight?: number; color?: string };
 export type GEdge = { src: string; dst: string; weight?: number };
 
 export type RenderOpts = {
@@ -17,6 +16,10 @@ export type RenderOpts = {
   edgeMaxOpacity?: number;
   maxLabelLen?: number;
   minLabelGap?: number;        // px between label bboxes
+  /** Groups to name on the image, at the center of their members. */
+  clusters?: Array<{ name: string; members: string[] }>;
+  /** Color key drawn in the top-left corner. */
+  legend?: Array<{ label: string; color: string }>;
 };
 
 const dflt: Required<RenderOpts> = {
@@ -29,12 +32,11 @@ const dflt: Required<RenderOpts> = {
   edgeMaxOpacity: 0.6,
   maxLabelLen: 28,
   minLabelGap: 6,
+  clusters: [],
+  legend: [],
 };
 
-const PALETTE = [
-  "#60a5fa", "#f472b6", "#34d399", "#fca5a5", "#f59e0b",
-  "#a78bfa", "#22d3ee", "#fb7185", "#93c5fd", "#86efac",
-];
+const DEFAULT_NODE = "#a78bfa";
 
 function scale(val: number, min: number, max: number, a = 0, b = 1) {
   if (!(isFinite(min) && isFinite(max)) || max <= min) return (a + b) / 2;
@@ -64,7 +66,7 @@ export async function renderGraphPNG(
   const g = new UndirectedGraph({ multi: false, allowSelfLoops: false });
 
   for (const n of nodes) {
-    g.addNode(n.id, { label: n.label ?? n.id, weight: n.weight ?? 1 });
+    g.addNode(n.id, { label: n.label ?? n.id, weight: n.weight ?? 1, color: n.color ?? DEFAULT_NODE });
   }
   for (const e of edges) {
     if (e.src === e.dst) continue;
@@ -115,27 +117,6 @@ export async function renderGraphPNG(
     },
   });
 
-  // 5) Community detection — handle multiple export shapes safely
-  let communities: Record<string, number> = {};
-  const lou: any = louvain;
-  try {
-    if (typeof lou === "function") {
-      communities = lou(g) as Record<string, number>;
-    } else if (typeof lou?.detection === "function") {
-      communities = lou.detection(g) as Record<string, number>;
-    } else if (typeof lou?.assign === "function") {
-      lou.assign(g);
-      g.forEachNode((n) => {
-        communities[n] = Number(g.getNodeAttribute(n, "community") ?? 0);
-      });
-    } else {
-      g.forEachNode((n) => (communities[n] = 0));
-    }
-  } catch {
-    g.forEachNode((n) => (communities[n] = 0));
-  }
-  g.updateEachNodeAttributes((n, a) => ({ ...a, community: communities[n] ?? 0 }));
-
   // 6) Recenter coordinates to eliminate “empty middle”
   {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -179,7 +160,25 @@ export async function renderGraphPNG(
   });
   if (!isFinite(eMin)) { eMin = 1; eMax = 1; }
 
-  // 9) Draw edges (threshold + faint tint toward source community color)
+  // 9) Cluster names, behind everything else, at the center of their members
+  for (const c of O.clusters) {
+    const pts = c.members.filter((m) => g.hasNode(m)).map((m) => [
+      scale(Number(g.getNodeAttribute(m, "x") ?? 0), minX, maxX, P, W - P),
+      scale(Number(g.getNodeAttribute(m, "y") ?? 0), minY, maxY, P, H - P),
+    ]);
+    if (pts.length < 2) continue;
+    const x = pts.reduce((a, p) => a + p[0], 0) / pts.length;
+    const y = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    (ctx as any).font = "italic 22px sans-serif";
+    (ctx as any).textAlign = "center";
+    (ctx as any).textBaseline = "middle";
+    const name = ellipsize(c.name, 40);
+    const half = ((ctx as any).measureText(name).width as number) / 2;
+    (ctx as any).fillStyle = "rgba(226,232,240,0.30)";
+    (ctx as any).fillText(name, Math.min(Math.max(x, half + 4), W - half - 4), Math.min(Math.max(y, 16), H - 16));
+  }
+
+  // 10) Draw edges, neutral, stronger links more opaque
   ctx.lineWidth = 1;
   g.forEachEdge((_id, attrs: any, src: string, dst: string) => {
     const w = Number(attrs.weight ?? 1);
@@ -190,13 +189,7 @@ export async function renderGraphPNG(
     const dy = scale(Number(g.getNodeAttribute(dst, "y") ?? 0), minY, maxY, P, H - P);
 
     const a = scale(w, eMin, eMax, O.edgeMinOpacity, O.edgeMaxOpacity);
-    const c = Number(g.getNodeAttribute(src, "community") ?? 0);
-    const color = PALETTE[c % PALETTE.length] ?? "#94a3b8";
-    const r = parseInt(color.slice(1, 3), 16);
-    const gC = parseInt(color.slice(3, 5), 16);
-    const b = parseInt(color.slice(5, 7), 16);
-
-    ctx.strokeStyle = `rgba(${r},${gC},${b},${a.toFixed(3)})`;
+    ctx.strokeStyle = `rgba(148,163,184,${a.toFixed(3)})`;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
     ctx.lineTo(dx, dy);
@@ -213,7 +206,7 @@ export async function renderGraphPNG(
   });
   if (!isFinite(nMin)) { nMin = 1; nMax = 1; }
 
-  // 10) Draw nodes (colored by community)
+  // 11) Draw nodes, colored by entity type
   g.forEachNode((n, attrs: any) => {
     const x = scale(Number(attrs.x ?? 0), minX, maxX, P, W - P);
     const y = scale(Number(attrs.y ?? 0), minY, maxY, P, H - P);
@@ -223,8 +216,7 @@ export async function renderGraphPNG(
       Math.min(O.nodeMaxRadius, scale(w, nMin, nMax, O.nodeMinRadius, O.nodeMaxRadius)),
     );
 
-    const c = Number(attrs.community ?? 0);
-    const fill = PALETTE[c % PALETTE.length] ?? "#e2e8f0";
+    const fill = String(attrs.color ?? DEFAULT_NODE);
 
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -234,7 +226,7 @@ export async function renderGraphPNG(
     ctx.globalAlpha = 1;
   });
 
-  // 11) Labels: every drawn node gets one. Most-mentioned first; each takes the first spot
+  // 12) Labels: every drawn node gets one. Most-mentioned first; each takes the first spot
   // around its node (below, above, right, left, diagonals) that doesn't overlap a placed
   // label, else the spot that overlaps least.
   type Box = { x1: number; y1: number; x2: number; y2: number };
@@ -249,7 +241,7 @@ export async function renderGraphPNG(
       w: Number(g.getNodeAttribute(n, "weight") ?? g.degree(n)),
       x: scale(Number(g.getNodeAttribute(n, "x") ?? 0), minX, maxX, P, W - P),
       y: scale(Number(g.getNodeAttribute(n, "y") ?? 0), minY, maxY, P, H - P),
-      community: Number(g.getNodeAttribute(n, "community") ?? 0),
+      color: String(g.getNodeAttribute(n, "color") ?? DEFAULT_NODE),
     }))
     .sort((a, b) => b.w - a.w);
   for (const L of labelled) {
@@ -271,7 +263,7 @@ export async function renderGraphPNG(
     const cost = (b: Box) => placed.reduce((sum, p) => sum + overlap(b, p), 0);
     const box = spots.find((b) => cost(b) === 0) ?? spots.reduce((best, b) => (cost(b) < cost(best) ? b : best));
 
-    const color = PALETTE[L.community % PALETTE.length] ?? "#cbd5e1";
+    const color = L.color;
     (ctx as any).textAlign = "left";
     (ctx as any).lineWidth = 3;
     (ctx as any).strokeStyle = "rgba(15,17,21,0.92)";
@@ -279,6 +271,23 @@ export async function renderGraphPNG(
     (ctx as any).fillStyle = color;
     (ctx as any).fillText(L.label, box.x1, box.y1);
     placed.push(box);
+  }
+
+  // 13) Legend
+  if (O.legend.length) {
+    (ctx as any).font = "13px sans-serif";
+    (ctx as any).textAlign = "left";
+    (ctx as any).textBaseline = "middle";
+    let x = 14;
+    for (const l of O.legend) {
+      ctx.fillStyle = "rgba(15,17,21,0.85)";
+      const w = ((ctx as any).measureText(l.label).width as number) + 22;
+      ctx.fillRect(x - 4, 6, w + 4, 22);
+      ctx.beginPath(); ctx.arc(x + 6, 17, 6, 0, Math.PI * 2); ctx.fillStyle = l.color; ctx.fill();
+      (ctx as any).fillStyle = "#cbd5e1";
+      (ctx as any).fillText(l.label, x + 17, 17);
+      x += w + 10;
+    }
   }
 
   return canvas.toBuffer("image/png");

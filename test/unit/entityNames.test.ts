@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NEWS_OUTLETS, aliasAllowed, entityKey, isRepoName, publisherKeys } from "../../src/core/entityNames.js";
 import { connectedPart, type GNode } from "../../src/core/graph.js";
-import { alsoMentionedLine, graphText } from "../../src/bot/commands/graph.js";
+import { alsoMentionedLine } from "../../src/bot/commands/graph.js";
 
 describe("entityKey", () => {
   it("compares names case-insensitively, ignoring spacing, a leading 'the' and trailing punctuation", () => {
@@ -55,15 +55,7 @@ describe("connectedPart", () => {
   });
 });
 
-describe("graph text", () => {
-  it("lists entities with their story and link counts, then the also-mentioned ones", () => {
-    const g = connectedPart([n("a", 2), n("b", 1), n("c", 1)], [{ src: "a", dst: "b", weight: 1 }]);
-    const text = graphText("demo", "7d", g);
-    expect(text).toContain("**1.** A: 2 stories, linked to 1 entity");
-    expect(text).toContain("**2.** B: 1 story, linked to 1 entity");
-    expect(text).toContain("Also mentioned: C");
-  });
-
+describe("also mentioned", () => {
   it("shortens a long also-mentioned list", () => {
     const many = Array.from({ length: 30 }, (_, i) => n(`e${i}`, 1));
     expect(alsoMentionedLine(many, 25)).toMatch(/ and 5 more$/);
