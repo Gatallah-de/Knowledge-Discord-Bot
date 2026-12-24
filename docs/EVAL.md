@@ -60,8 +60,26 @@ docker compose up -d postgres redis
 PG_URL=postgres://postgres:postgres@localhost:55432/knowbot REDIS_URL=redis://localhost:56379 npm run eval
 ```
 
-`test/integration/eval.test.ts` runs the same evaluation in CI (without the embedding row) and
-fails if Claude's scores drop.
+### The CI gate
+
+`npm run eval:gate` (`scripts/evalGate.ts`, the `eval` job in CI) runs the same evaluation without the
+embedding row and compares six scores of Claude's analysis with the stored baseline in
+`src/eval/baseline.json`: entity precision, recall and F1, and relevance precision, recall and
+accuracy. The build fails if any drops more than 2 points; the table goes on the run's summary page.
+
+| Score | Baseline (61 items, 2026-12-24) |
+|---|---|
+| Entity precision | 87.3 |
+| Entity recall | 89.0 |
+| Entity F1 | 88.1 |
+| Relevance precision | 100.0 |
+| Relevance recall | 95.1 |
+| Relevance accuracy | 96.7 |
+
+A change to a prompt needs new recordings (`scripts/recordLlm.ts`), so the gate measures the new
+prompt's real answers. When the scores rise, or the set grows, store them with
+`npm run eval:gate -- --update` and commit the baseline. `test/integration/eval.test.ts` also keeps
+coarse floors (entity F1 at least 80%, relevance accuracy at least 90%).
 
 ## Results
 

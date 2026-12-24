@@ -42,6 +42,33 @@ jobs:
       - run: npm ci
       - run: npm run test:integration
 
+  eval:
+    name: Evaluation gate (precision, recall, entity F1 against the baseline)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: knowbot_eval
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # Claude is replayed from test/fixtures/llm: no key, no cost, the same answers every run.
+      - name: Scores may not drop more than 2 points below src/eval/baseline.json
+        run: npm run eval:gate
+        env:
+          PG_URL: postgres://postgres:postgres@localhost:5432/knowbot_eval
+          REDIS_URL: redis://localhost:6379
+          LOG_LEVEL: warn
+
   docker-smoke:
     name: Docker image + compose smoke test
     runs-on: ubuntu-latest

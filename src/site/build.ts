@@ -3,7 +3,8 @@
 //
 // Run inside the bot container (it needs the database and the queue): node dist/site/cli.js <dir>.
 // scripts/publish-site.sh runs it daily on the laptop and pushes the folder to gh-pages.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import type { Baseline } from "../eval/gate.js";
 import { join } from "node:path";
 import { publishIngest, waitForIngest } from "../queue/publish.js";
 import { unjudgedForTopic, waitForJudgement } from "../db/items.js";
@@ -37,6 +38,16 @@ export function siteTime(iso: string | Date | null | undefined): string | null {
 /** Engagement worth showing: "12 points", never "0 ♥". */
 export function siteEngagement(label: string | null): string | null {
   return label && !/^0\D/.test(label) ? label : null;
+}
+
+/** The scores the CI gate holds the analysis to (src/eval/baseline.json, copied into dist). */
+function baselineScores(): HowItWorks["eval"] {
+  try {
+    const b = JSON.parse(readFileSync(new URL("../eval/baseline.json", import.meta.url), "utf8")) as Baseline;
+    return { entityF1: b.scores.entityF1 / 100, relevanceAccuracy: b.scores.relevanceAccuracy / 100 };
+  } catch {
+    return null;
+  }
 }
 
 const fileSafe = (t: string) => normalizeTopic(t).replace(/[^a-z0-9]+/g, "-") || "topic";
@@ -122,7 +133,7 @@ export async function buildSite(
   const data: SiteData = {
     generatedAt: new Date(),
     topics: gathered,
-    howItWorks: { model: llmModel(), budgetUsd: env.LLM_MONTHLY_BUDGET_USD, spentUsd: await spentThisMonthUsd(), eval: null, ...how },
+    howItWorks: { model: llmModel(), budgetUsd: env.LLM_MONTHLY_BUDGET_USD, spentUsd: await spentThisMonthUsd(), eval: baselineScores(), ...how },
   };
   writeFileSync(join(outDir, "index.html"), renderSite(data));
   writeFileSync(join(outDir, ".nojekyll"), "");
