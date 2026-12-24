@@ -35,6 +35,7 @@
     "pg": "^8.16.3",
     "pino": "^9.9.0",
     "pino-roll": "^4.0.0",
+    "wordlist-english": "1.2.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

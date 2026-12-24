@@ -36,7 +36,7 @@ export function entityNodeId(e: Entity | string): string {
 }
 
 /** Bump when the way items are linked to entity nodes changes: maintenance relinks them. */
-export const ENTITY_LINK_VERSION = "link-v1";
+export const ENTITY_LINK_VERSION = "link-v2"; // v2: GitHub repository names are not entities
 
 async function inTransaction<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const c = await pool.connect();

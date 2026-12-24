@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NEWS_OUTLETS, entityKey, publisherKeys } from "../../src/core/entityNames.js";
+import { NEWS_OUTLETS, aliasAllowed, entityKey, isRepoName, publisherKeys } from "../../src/core/entityNames.js";
 import { connectedPart, type GNode } from "../../src/core/graph.js";
 import { alsoMentionedLine, graphText } from "../../src/bot/commands/graph.js";
 
@@ -68,5 +68,30 @@ describe("graph text", () => {
     const many = Array.from({ length: 30 }, (_, i) => n(`e${i}`, 1));
     expect(alsoMentionedLine(many, 25)).toMatch(/ and 5 more$/);
     expect(alsoMentionedLine([])).toBe("");
+  });
+});
+
+describe("aliasAllowed", () => {
+  it("keeps acronyms and real alternative names", () => {
+    for (const a of ["NRW", "R3F", "F1", "AFD", "RKI", "Alternative für Deutschland", "Wasm"]) expect(aliasAllowed(a)).toBe(true);
+  });
+
+  it("drops common English words and short names not written in capitals", () => {
+    for (const a of ["Next", "memo", "Node", "REST", "House", "Bears", "dc", "Mac", "Pa.", "flu", "K8s"]) expect(aliasAllowed(a)).toBe(false); // K8s, AfD, DW stay merged as seeds
+  });
+});
+
+describe("isRepoName", () => {
+  it("catches owner/repo and repo-style slugs named as projects", () => {
+    for (const t of ["cloudflare/artifacts-sdk", "germany-info", "Bikepacking-Germany-2021", "multi_language_translation"]) {
+      expect(isRepoName({ text: t, type: "PROJECT" })).toBe(true);
+    }
+  });
+
+  it("keeps hyphenated names of other types, and projects without slug style", () => {
+    expect(isRepoName({ text: "Saxony-Anhalt", type: "PLACE" })).toBe(false);
+    expect(isRepoName({ text: "COVID-19", type: "EVENT" })).toBe(false);
+    expect(isRepoName({ text: "ESC/POS", type: "TECH" })).toBe(false);
+    expect(isRepoName({ text: "wasmlet", type: "PROJECT" })).toBe(false);
   });
 });
