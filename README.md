@@ -148,7 +148,11 @@ flowchart LR
 - **Entity names** (`src/core/entityNames.ts`, migration 0020): one node per entity. Names compare case-insensitively
   whatever their type ("Germany" = "germany"), and aliases merge into one name (AfD = Alternative for Germany,
   DW = Deutsche Welle) through `entity_aliases`: seeded in code, and filled with the aliases Claude returns for each
-  entity. A name that becomes an alias gets its items linked again by maintenance, from their stored entities. The
+  entity. Claude's aliases must not be common English words (SCOWL sizes 10–35, via `wordlist-english`: "Next",
+  "memo", "House" are refused) and, when shorter than 4 characters, must be written in capitals (NRW, F1; not "dc");
+  stored ones that fail are removed by maintenance. A name that becomes an alias, or stops being one, gets its items
+  linked again by maintenance, from their stored entities. GitHub repository names (a project named `owner/repo` or a
+  repo-style slug such as `germany-info`) are not entities. The
   item's publisher (its author or publisher field, feed name and site, under any of their names) and news outlets and
   agencies (Reuters, Anadolu Ajansı, tagesschau…) are never entities, and the topic and its other names are never a
   node of its own graph. `/graph` draws only entities linked to another one, each labelled, and lists the rest as

@@ -6,7 +6,41 @@
 //   filled with the aliases Claude returns per entity (src/llm/analyze.ts).
 // - Publishers and news outlets are not entities: the item's own publisher (author, feed name,
 //   site) and a list of news outlets and aggregators are left out.
+import { createRequire } from "node:module";
 import { pool } from "../db/pg.js";
+
+// Common English words (SCOWL sizes 10–35, via wordlist-english): a one-word alias that is one
+// ("Next", "memo", "House", "Bears") could mean anything, so it never merges two names.
+const require = createRequire(import.meta.url);
+const COMMON_WORDS = new Set(
+  ["english", "american", "british"].flatMap((d) =>
+    [10, 20, 35].flatMap((n) => (require(`wordlist-english/${d}-words-${n}.json`) as string[]).filter((w) => w === w.toLowerCase())),
+  ),
+);
+
+/**
+ * Whether Claude's alias may merge into a name: not a common English word, and when shorter
+ * than 4 characters, written in capitals (NRW, R3F, F1; not "dc", "Mac", "Pa.").
+ */
+export function aliasAllowed(alias: string): boolean {
+  const t = alias.trim();
+  const key = entityKey(t);
+  if (!key) return false;
+  if (!key.includes(" ") && (COMMON_WORDS.has(key) || COMMON_WORDS.has(key.replace(/\.$/, "")))) return false;
+  if ([...key].length < 4 && t !== t.toUpperCase()) return false;
+  return true;
+}
+
+/**
+ * A GitHub repository name rather than a thing: a PROJECT named "owner/repo", or a repo-style
+ * slug ("germany-info", "Bikepacking-Germany-2021", "react_native_kit"). Other types keep
+ * their hyphens (Saxony-Anhalt, COVID-19).
+ */
+export function isRepoName(e: { text: string; type: string }): boolean {
+  if (String(e.type).toUpperCase() !== "PROJECT") return false;
+  const t = e.text.trim();
+  return /^[\w.-]+\/[\w.-]+$/.test(t) || (!/\s/.test(t) && /[-_]/.test(t));
+}
 
 /** The key a name compares by: case, spacing, a leading "the" and trailing punctuation ignored. */
 export function entityKey(text: string): string {
@@ -157,7 +191,7 @@ export async function canonicalEntities(
     const raw = keys[i];
     if (!raw) return;
     const key = resolveKey(raw, aliases);
-    if (dropped.has(raw) || dropped.has(key) || NEWS_OUTLETS.has(raw) || NEWS_OUTLETS.has(key)) return;
+    if (dropped.has(raw) || dropped.has(key) || NEWS_OUTLETS.has(raw) || NEWS_OUTLETS.has(key) || isRepoName(e)) return;
     const label = aliases.get(raw)?.label ?? e.text.trim();
     const seen = out.get(key);
     // Once each; a cased spelling ("Zenda", PLACE) beats a lower-case one ("zenda", TERM).
@@ -179,22 +213,37 @@ export async function learnAliases(entities: NamedEntity[]): Promise<string[]> {
   const targets = new Set(
     (await pool.query<{ k: string }>("SELECT DISTINCT canonical_key AS k FROM entity_aliases WHERE canonical_key = ANY($1)", [allKeys])).rows.map((r) => r.k),
   );
-  const fresh = new Map<string, { key: string; label: string }>();
+  const fresh = new Map<string, { key: string; label: string; text: string }>();
   for (const p of pairs) {
     const ck = entityKey(p.canonical);
     const target = known.get(ck) ?? { key: ck, label: p.canonical };
     const ak = entityKey(p.alias);
-    if (!ak || ak.length < 2 || ak === target.key || known.has(ak) || targets.has(ak) || fresh.has(ak)) continue;
+    if (!ak || !aliasAllowed(p.alias) || ak === target.key || known.has(ak) || targets.has(ak) || fresh.has(ak)) continue;
     if (NEWS_OUTLETS.has(ak) !== NEWS_OUTLETS.has(target.key)) continue; // an outlet and a non-outlet aren't one thing
-    fresh.set(ak, target);
+    fresh.set(ak, { ...target, text: p.alias.trim() });
   }
   if (!fresh.size) return [];
   const entries = [...fresh.entries()];
   const { rows } = await pool.query<{ alias_key: string }>(
-    `INSERT INTO entity_aliases (alias_key, canonical_key, canonical_label, source)
-     SELECT a, k, l, 'claude' FROM unnest($1::text[], $2::text[], $3::text[]) AS t(a, k, l)
+    `INSERT INTO entity_aliases (alias_key, canonical_key, canonical_label, source, alias_text)
+     SELECT a, k, l, 'claude', x FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS t(a, k, l, x)
      ON CONFLICT (alias_key) DO NOTHING RETURNING alias_key`,
-    [entries.map((e) => e[0]), entries.map((e) => e[1].key), entries.map((e) => e[1].label)],
+    [entries.map((e) => e[0]), entries.map((e) => e[1].key), entries.map((e) => e[1].label), entries.map((e) => e[1].text)],
   );
   return rows.map((r) => r.alias_key);
+}
+
+/**
+ * Remove Claude's aliases that aliasAllowed rejects (stored before the rule, or spelled so):
+ * judged by the spelling Claude used, else by the key alone. Returns the canonical keys they
+ * pointed to, so items merged under them can be linked again (markForRelink).
+ */
+export async function pruneAliases(): Promise<{ removed: string[]; canonicalKeys: string[] }> {
+  const { rows } = await pool.query<{ alias_key: string; canonical_key: string; alias_text: string | null }>(
+    "SELECT alias_key, canonical_key, alias_text FROM entity_aliases WHERE source = 'claude'",
+  );
+  const bad = rows.filter((r) => !aliasAllowed(r.alias_text ?? r.alias_key));
+  if (!bad.length) return { removed: [], canonicalKeys: [] };
+  await pool.query("DELETE FROM entity_aliases WHERE source = 'claude' AND alias_key = ANY($1)", [bad.map((r) => r.alias_key)]);
+  return { removed: bad.map((r) => r.alias_key), canonicalKeys: [...new Set(bad.map((r) => r.canonical_key))] };
 }

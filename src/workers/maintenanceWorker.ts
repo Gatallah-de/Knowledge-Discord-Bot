@@ -1,7 +1,8 @@
 // src/workers/maintenanceWorker.ts: periodic upkeep, driven by job schedulers.
 import { env } from "../config/env.js";
 import { rescoreRecent } from "../core/scoring.js";
-import { GRAPH_WINDOW_DAYS, deleteOrphanEntityNodes, relinkItems } from "../core/graph.js";
+import { GRAPH_WINDOW_DAYS, deleteOrphanEntityNodes, markForRelink, relinkItems } from "../core/graph.js";
+import { pruneAliases } from "../core/entityNames.js";
 import { pool } from "../db/pg.js";
 import { enqueueEnrich, enqueueGraph, enqueueIngest } from "../queue/enqueue.js";
 import { followedTopics } from "../core/subscriptions.js";
@@ -43,6 +44,9 @@ export async function runMaintenance(
   const rejudged = stale.rows.length;
   // Items linked to entity nodes by an older rule, or under a name that has become an alias:
   // link them again from their stored entities (no Claude call), before the rebuilds below.
+  // Aliases the alias rule rejects ("Next", "memo"): removed, and the items merged under them relinked.
+  const pruned = await pruneAliases();
+  if (pruned.canonicalKeys.length) await markForRelink(pruned.canonicalKeys);
   const relinked = await relinkItems(RELINK_BATCH);
   const { rows } = await pool.query<{ topic: string }>(
     "SELECT DISTINCT topic FROM item_topics WHERE last_seen_at >= now() - ($1 || ' days')::interval",
@@ -61,7 +65,7 @@ export async function runMaintenance(
   // Nodes left behind by relinking go once the graph rebuilds have dropped their edges (a later run).
   const orphanNodes = await deleteOrphanEntityNodes();
   log.info(
-    { task: job.task, rescored, rejudged, relinked, graphs: rows.length, backfilled, snapshotsDeleted, orphanNodes, ms: Date.now() - started },
+    { task: job.task, rescored, rejudged, aliasesPruned: pruned.removed.length, relinked, graphs: rows.length, backfilled, snapshotsDeleted, orphanNodes, ms: Date.now() - started },
     "maintenance:done",
   );
   return { task: job.task, rescored, rejudged, graphs: rows.length, backfilled };

@@ -14,7 +14,7 @@ import {
   setItemEntities,
   topicNodeId,
 } from "../../src/core/graph.js";
-import { entityKey, learnAliases } from "../../src/core/entityNames.js";
+import { entityKey, learnAliases, pruneAliases } from "../../src/core/entityNames.js";
 import { attachTopic } from "../../src/db/items.js";
 
 const TOPIC = "ruritania";
@@ -124,5 +124,39 @@ describe("aliases Claude names", () => {
     await deleteOrphanEntityNodes();
     const { rows } = await pool.query("SELECT 1 FROM nodes WHERE id = $1", [entityNodeId("rpp")]);
     expect(rows).toEqual([]);
+  });
+});
+
+describe("the alias rule", () => {
+  it("refuses common words and short lower-case names from Claude", async () => {
+    expect(await learnAliases([{ text: "Next.js", type: "TECH", aliases: ["Next"] }, { text: "Washington, DC", type: "PLACE", aliases: ["dc"] }])).toEqual([]);
+  });
+
+  it("removes stored aliases it rejects, and the items merged under them are linked apart again", async () => {
+    await pool.query(
+      `INSERT INTO entity_aliases (alias_key, canonical_key, canonical_label, source, alias_text)
+       VALUES ('memo', 'react.memo', 'React.memo', 'claude', 'memo'), ('nrw', 'north rhine-westphalia', 'North Rhine-Westphalia', 'claude', 'NRW')
+       ON CONFLICT (alias_key) DO NOTHING`,
+    );
+    await item("nm-memo", [{ text: "memo", type: "TECH" }, { text: "Strelsau", type: "PLACE" }]);
+    expect(await linked("nm-memo")).toContain(entityNodeId("react.memo"));
+    const pruned = await pruneAliases();
+    expect(pruned.removed).toContain("memo");
+    expect(pruned.removed).not.toContain("nrw");
+    await markForRelink(pruned.canonicalKeys);
+    await relinkItems();
+    expect(await linked("nm-memo")).toContain(entityNodeId("memo"));
+    expect(await linked("nm-memo")).not.toContain(entityNodeId("react.memo"));
+  });
+});
+
+describe("GitHub repository names", () => {
+  it("are not entities; hyphenated names of other types are", async () => {
+    await item(
+      "nm-repo",
+      [{ text: "cloudflare/artifacts-sdk", type: "PROJECT" }, { text: "germany-info", type: "PROJECT" }, { text: "Saxony-Anhalt", type: "PLACE" }],
+      { source: "github", url: "https://github.com/someone/germany-info" },
+    );
+    expect(await linked("nm-repo")).toEqual([entityNodeId("saxony-anhalt")]);
   });
 });
