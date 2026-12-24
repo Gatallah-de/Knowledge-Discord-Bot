@@ -37,6 +37,8 @@ export function clusterUserMessage(topic: string, clusters: ClusterInput[]): str
 export const fallbackName = (c: ClusterInput) => c.labels.slice(0, 2).join(" · ");
 
 export type ClusterNames = { names: Map<string, string>; written: number; skipped?: "no_key" | "budget" | "bad_output" };
+/** Clusters named per Claude call, at most (a network may have more: they take several calls). */
+export const NAMES_PER_CALL = 8;
 
 /** Names for these clusters (by key): stored ones, then Claude's for the rest, else the fallback. */
 export async function nameClusters(topic: string, clusters: ClusterInput[]): Promise<ClusterNames> {
@@ -54,32 +56,35 @@ export async function nameClusters(topic: string, clusters: ClusterInput[]): Pro
   };
   if (!missing.length) return { names, written: 0 };
   if (!llmEnabled()) return fill("no_key");
+  let written = 0;
   try {
-    const { data } = await structured({
-      purpose: "cluster_names",
-      system: CLUSTER_SYSTEM,
-      user: clusterUserMessage(topic, missing),
-      schema: NamesSchema,
-      maxTokens: 300,
-    });
-    let written = 0;
-    for (const n of data.names) {
-      const c = missing[n.cluster - 1];
-      const name = n.name.trim().replace(/[."']+$/g, "").slice(0, 60);
-      if (!c || !name || names.has(c.key)) continue;
-      names.set(c.key, name);
-      written++;
-      await pool.query(
-        `INSERT INTO cluster_names (key, topic, prompt_version, model, name) VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (key, topic, prompt_version) DO NOTHING`,
-        [c.key, topic, CLUSTER_PROMPT_VERSION, llmModel(), name],
-      );
+    for (let k = 0; k < missing.length; k += NAMES_PER_CALL) {
+      const batch = missing.slice(k, k + NAMES_PER_CALL);
+      const { data } = await structured({
+        purpose: "cluster_names",
+        system: CLUSTER_SYSTEM,
+        user: clusterUserMessage(topic, batch),
+        schema: NamesSchema,
+        maxTokens: 300,
+      });
+      for (const n of data.names) {
+        const c = batch[n.cluster - 1];
+        const name = n.name.trim().replace(/[."']+$/g, "").slice(0, 60);
+        if (!c || !name || names.has(c.key)) continue;
+        names.set(c.key, name);
+        written++;
+        await pool.query(
+          `INSERT INTO cluster_names (key, topic, prompt_version, model, name) VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (key, topic, prompt_version) DO NOTHING`,
+          [c.key, topic, CLUSTER_PROMPT_VERSION, llmModel(), name],
+        );
+      }
     }
     return { ...fill(), written };
   } catch (err) {
-    if (err instanceof BudgetExceededError) return fill("budget");
-    if (err instanceof LlmUnavailableError) return fill("no_key");
-    if (err instanceof LlmOutputError) return fill("bad_output");
+    if (err instanceof BudgetExceededError) return { ...fill("budget"), written };
+    if (err instanceof LlmUnavailableError) return { ...fill("no_key"), written };
+    if (err instanceof LlmOutputError) return { ...fill("bad_output"), written };
     throw err;
   }
 }
