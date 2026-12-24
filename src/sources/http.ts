@@ -2,7 +2,7 @@
 import type { SourceContext } from "./types.js";
 
 // Generic, non-identifying client name (no personal or repository details).
-export const USER_AGENT = "knowledge-bot/0.2";
+export const USER_AGENT = "synapse/0.2";
 const DEFAULT_TIMEOUT_MS = 12_000;
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 

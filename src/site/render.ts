@@ -89,7 +89,7 @@ function howHtml(h: HowItWorks): string {
 <li><b>Show.</b> In Discord: <code>/digest</code>, <code>/graph</code>, <code>/trends</code>, <code>/entity</code>, <code>/ask</code> and daily posts to followed channels. This page is built from the same data once a day.</li>
 ${evalLine}
 </ol>
-<p class="muted small">Source: <a href="https://github.com/Gatallah-de/Knowledge-Discord-Bot">github.com/Gatallah-de/Knowledge-Discord-Bot</a>. Headlines and summaries link to the original articles.</p>
+<p class="muted small">Source: <a href="https://github.com/Gatallah-de/synapse">github.com/Gatallah-de/synapse</a>. Headlines and summaries link to the original articles.</p>
 </section>`;
 }
 
@@ -111,13 +111,13 @@ export function renderSite(d: SiteData): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Knowledge bot: live demo</title>
+<title>Synapse: live demo</title>
 <meta name="description" content="A Discord bot that collects news and tech stories, groups them across sources and summarizes them with Claude. Rebuilt daily from live data.">
 <style>${CSS}</style>
 </head>
 <body>
 <header>
-<h1>Knowledge bot: live demo</h1>
+<h1>Synapse: live demo</h1>
 <p class="muted">What the Discord bot shows, rebuilt from its live data once a day. Last built ${esc(when)}.</p>
 <nav>${d.topics.map((t) => `<a href="#${slug(t.topic)}">${esc(t.topic)}</a>`).join("")}<a href="#how">How it works</a></nav>
 </header>

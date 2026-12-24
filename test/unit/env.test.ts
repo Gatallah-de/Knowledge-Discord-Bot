@@ -47,7 +47,7 @@ describe(".env.example", () => {
   it("validates as copied (empty values count as unset)", () => {
     const example = parse(readFileSync(new URL("../../.env.example", import.meta.url)));
     const e = loadEnv(example);
-    expect(e.PG_URL).toContain(":55432/knowbot");
+    expect(e.PG_URL).toContain(":55432/synapse");
     expect(e.DISCORD_TOKEN).toBeUndefined();
   });
 

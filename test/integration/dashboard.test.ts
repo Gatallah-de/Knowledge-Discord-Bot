@@ -33,7 +33,7 @@ describe("queue dashboard", () => {
     expect((await fetch(`${base}/healthz`)).status).toBe(200);
     const page = await fetch(`${base}/`);
     expect(page.status).toBe(200);
-    expect(await page.text()).toContain("knowledge-bot");
+    expect(await page.text()).toContain("Synapse");
     const queues = (await (await fetch(`${base}/api/queues`)).json()) as { queues: Array<{ name: string }> };
     expect(queues.queues.map((q) => q.name).sort()).toEqual(["build_graph", "digest_post", "enrich", "ingest", "maintenance"]);
   });

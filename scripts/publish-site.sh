@@ -4,12 +4,12 @@
 #
 # Only the generated files are pushed: the branch holds one commit with index.html and its
 # images, replaced each day (no history, no code, no secrets). The push uses a deploy key
-# (SITE_DEPLOY_KEY, default ~/.ssh/knowledge-bot-pages); nothing outside reaches the database.
+# (SITE_DEPLOY_KEY, default ~/.ssh/synapse-pages); nothing outside reaches the database.
 set -eu
 cd "$(dirname "$0")/.."
 
-KEY="${SITE_DEPLOY_KEY:-$HOME/.ssh/knowledge-bot-pages}"
-REPO="${SITE_REPO:-git@github.com:Gatallah-de/Knowledge-Discord-Bot.git}"
+KEY="${SITE_DEPLOY_KEY:-$HOME/.ssh/synapse-pages}"
+REPO="${SITE_REPO:-git@github.com:Gatallah-de/synapse.git}"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
@@ -26,7 +26,7 @@ fi
 cd "$OUT"
 git init -q -b gh-pages
 git add -A
-git -c user.name="knowledge-bot site" -c user.email="site@knowledge-bot.invalid" \
+git -c user.name="synapse site" -c user.email="site@synapse.invalid" \
   commit -q -m "Demo site, built $(date -u +%F)"
 GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
   git push -q -f "$REPO" gh-pages
