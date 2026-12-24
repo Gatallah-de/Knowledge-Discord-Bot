@@ -24,8 +24,14 @@ afterAll(async () => {
 });
 
 describe("evaluation set", () => {
-  it("covers 59 labelled items", () => {
-    expect(result.items).toBe(59);
+  it("covers 61 labelled items", () => {
+    expect(result.items).toBe(61);
+  });
+
+  it("filters exactly the two low-value pages before analysis, none of the real items", () => {
+    expect(result.filtered).toEqual(["b1", "b2"]);
+    expect(result.mistakes.llmRelevance).not.toContain("b1");
+    expect(result.mistakes.llmRelevance).not.toContain("b2");
   });
 
   it("classifies each topic's type", () => {

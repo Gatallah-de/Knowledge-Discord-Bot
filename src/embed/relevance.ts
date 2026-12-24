@@ -8,6 +8,7 @@
 //   topic that is a region, places inside it count too (Berlin for "germany", src/llm/places.ts)
 // How the entities count depends on the topic's type (src/core/topicType.ts).
 // - similarity: cosine similarity between the item's embedding and the topic's
+import { lowValueReason } from "../core/lowValue.js";
 import { pool } from "../db/pg.js";
 import { normalizeTopic, topicMatcher, topicTerms } from "../core/topicMatch.js";
 import { cosine, embedOne, getEmbedder, toVector } from "./embedder.js";
@@ -54,7 +55,7 @@ export const TAG_FEED_SOURCES = new Set(["devto", "lobsters"]);
  * Bump when judgeRelevance changes: maintenance re-judges items judged by an older rule
  * (item_topics.judged_with), so stored digests follow the new rule.
  */
-export const RELEVANCE_RULE_VERSION = "relevance-v4";
+export const RELEVANCE_RULE_VERSION = "relevance-v5";
 
 export type Entity = { text: string; type: string };
 
@@ -108,17 +109,29 @@ export async function scoreItemTopics(itemId: string, onlyTopic?: string): Promi
   const { rows } = await pool.query<{
     topic: string;
     source: string;
+    title: string | null;
+    url: string | null;
+    author: string | null;
     technologies: string[] | null;
     entities: Entity[] | null;
     embedding: string | null;
   }>(
-    `SELECT t.topic, i.source, i.technologies, i.embedding::text AS embedding,
+    `SELECT t.topic, i.source, i.title, i.url, i.author, i.technologies, i.embedding::text AS embedding,
             CASE WHEN i.analysis_source = 'llm' THEN i.entities END AS entities
      FROM item_topics t JOIN items i ON i.id = t.item_id
      WHERE t.item_id = $1 AND ($2::text IS NULL OR t.topic = $2)`,
     [itemId, onlyTopic ? normalizeTopic(onlyTopic) : null],
   );
+  // Betting and press-release pages are off-topic everywhere (src/core/lowValue.ts).
+  const lowValue = rows[0] ? lowValueReason(rows[0]) !== null : false;
   for (const r of rows) {
+    if (lowValue) {
+      await pool.query(
+        "UPDATE item_topics SET relevance = NULL, relevant = false, judged_with = $3 WHERE item_id = $1 AND topic = $2",
+        [itemId, r.topic, RELEVANCE_RULE_VERSION],
+      );
+      continue;
+    }
     const info = await resolveTopic(r.topic);
     const vec = r.embedding ? (JSON.parse(r.embedding) as number[]) : null;
     const similarity = vec ? cosine(vec, await topicEmbedding(r.topic, info.type, info.aliases)) : null;

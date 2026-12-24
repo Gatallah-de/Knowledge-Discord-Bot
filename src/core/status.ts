@@ -9,7 +9,7 @@ export type QueueCounts = { name: string; waiting: number; active: number; delay
 
 export type Status = {
   queues: QueueCounts[];
-  items: { total: number; last24h: number; analyzed: number; embedded: number; lastIngestAt: string | null };
+  items: { total: number; last24h: number; analyzed: number; filtered: number; embedded: number; lastIngestAt: string | null };
   llm: { spentUsd: number; capUsd: number; callsToday: number; costTodayUsd: number };
   follows: number;
   /** 👍/👎 on digest stories in the last 30 days. */
@@ -24,10 +24,11 @@ export async function gatherStatus(guildId: string | null): Promise<Status> {
     }),
   );
   const [items, calls, follows, spentUsd, votes] = await Promise.all([
-    pool.query<{ total: number; last24h: number; analyzed: number; embedded: number; last: Date | null }>(
+    pool.query<{ total: number; last24h: number; analyzed: number; filtered: number; embedded: number; last: Date | null }>(
       `SELECT count(*)::int AS total,
               count(*) FILTER (WHERE created_at >= now() - interval '24 hours')::int AS last24h,
               count(*) FILTER (WHERE analysis_source = 'llm')::int AS analyzed,
+              count(*) FILTER (WHERE analysis_source = 'filtered')::int AS filtered,
               count(*) FILTER (WHERE embedding IS NOT NULL)::int AS embedded,
               max(created_at) AS last
        FROM items`,
@@ -42,7 +43,7 @@ export async function gatherStatus(guildId: string | null): Promise<Status> {
   const i = items.rows[0];
   return {
     queues,
-    items: { total: i.total, last24h: i.last24h, analyzed: i.analyzed, embedded: i.embedded, lastIngestAt: i.last ? new Date(i.last).toISOString() : null },
+    items: { total: i.total, last24h: i.last24h, analyzed: i.analyzed, filtered: i.filtered, embedded: i.embedded, lastIngestAt: i.last ? new Date(i.last).toISOString() : null },
     llm: { spentUsd, capUsd: monthlyCapUsd(), callsToday: calls.rows[0].n, costTodayUsd: Number(calls.rows[0].usd) },
     follows: follows.rows[0].n,
     votes,

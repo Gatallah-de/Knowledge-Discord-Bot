@@ -1,4 +1,5 @@
 // src/workers/enrichWorker.ts
+import { lowValueReason } from "../core/lowValue.js";
 import { makeWorker } from "../queue/client.js";
 import { JOBS, type EnrichJob } from "../queue/jobs.js";
 import { enqueueGraph } from "../queue/enqueue.js";
@@ -70,7 +71,7 @@ export type EnrichResult = {
   skipped?: "missing" | "unchanged";
   duplicate_of?: string | null;
   entities?: number;
-  analysis?: "llm" | "heuristic";
+  analysis?: "llm" | "heuristic" | "filtered";
 };
 
 /** The primary item (not itself a duplicate) holding this canonical hash, other than self. */
@@ -88,13 +89,14 @@ export async function enrichItem(itemId: string): Promise<EnrichResult> {
     source: string;
     url: string;
     title: string | null;
+    author: string | null;
     summary: string | null;
     content_hash: string | null;
     enriched_hash: string | null;
     complete: boolean;
     lang: string | null;
   }>(
-    `SELECT id, source, url, title, summary, content_hash, enriched_hash, raw->>'lang' AS lang,
+    `SELECT id, source, url, title, author, summary, content_hash, enriched_hash, raw->>'lang' AS lang,
             analysis_source IS NOT NULL AND embedding IS NOT NULL AS complete
      FROM items WHERE id = $1`,
     [itemId],
@@ -113,14 +115,18 @@ export async function enrichItem(itemId: string): Promise<EnrichResult> {
   const canonical_url = canonicalizeUrl(String(item.url ?? ""));
   const canonical_hash = canonical_url ? sha1Hex(canonical_url) : null;
 
-  // Claude when available (cached per content), otherwise the heuristic extractor.
+  // Low-value items (betting, press releases) aren't analyzed: no Claude call, no entities, and
+  // the relevance rule keeps them out of every digest. Others: Claude when available (cached
+  // per content), otherwise the heuristic extractor.
+  const lowValue = lowValueReason(item);
   const hash = item.content_hash ?? contentHash({ title: item.title ?? "", summary: item.summary, url: item.url });
-  const outcome = await analyzeContent(hash, item);
-  const llm = outcome.status === "skipped" ? null : outcome.analysis;
-  if (outcome.status === "skipped" && outcome.reason !== "no_key") {
+  const outcome = lowValue ? null : await analyzeContent(hash, item);
+  const llm = !outcome || outcome.status === "skipped" ? null : outcome.analysis;
+  if (outcome?.status === "skipped" && outcome.reason !== "no_key") {
     log.warn({ itemId, reason: outcome.reason }, "enrich:llm_skipped");
   }
-  const entities = llm ? llm.entities : itemEntities(item.title, item.summary);
+  const entities = lowValue ? [] : llm ? llm.entities : itemEntities(item.title, item.summary);
+  const analysisSource = lowValue ? "filtered" : llm ? "llm" : "heuristic";
 
   // Two copies of a story enriched at the same time can both find no primary; the unique
   // index on primaries rejects the second, and a fresh lookup then finds the first.
@@ -149,7 +155,7 @@ export async function enrichItem(itemId: string): Promise<EnrichResult> {
           item.content_hash,
           llm?.summary ?? null,
           llm?.technologies ?? null,
-          llm ? "llm" : "heuristic",
+          analysisSource,
         ],
       );
       break;
@@ -179,8 +185,8 @@ export async function enrichItem(itemId: string): Promise<EnrichResult> {
   // Rebuild the graph for the topics this item was found for.
   for (const t of await topicsOf(item.id)) await enqueueGraph(t, { limit: 100 });
 
-  log.info({ itemId, canonical_hash, duplicate_of, entities: entities.length }, "enrich:done");
-  return { itemId, duplicate_of, entities: entities.length, analysis: llm ? "llm" : "heuristic" };
+  log.info({ itemId, canonical_hash, duplicate_of, entities: entities.length, lowValue }, "enrich:done");
+  return { itemId, duplicate_of, entities: entities.length, analysis: analysisSource };
 }
 
 export function startEnrichWorker() {

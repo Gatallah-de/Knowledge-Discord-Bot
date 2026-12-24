@@ -14,8 +14,8 @@ local sentence embeddings (**transformers.js**), and **graphology** + **node-can
   sources and how relevance is judged, and `type:` on `/digest` and `/follow` corrects it.
 - **`/ask`**: answers from the collected stories only, citing them, and says so when they don't cover a question.
 - **`/follow`**: a channel gets a topic's digest every day.
-- **Measured** ([docs/EVAL.md](docs/EVAL.md)): on 59 labelled items, Claude's entities score 88% F1 against 18% for
-  the old heuristic, and it decides whether an item is really about a topic with 97% accuracy against 59% for
+- **Measured** ([docs/EVAL.md](docs/EVAL.md)): on 61 labelled items, Claude's entities score 88% F1 against 18% for
+  the old heuristic, and it decides whether an item is really about a topic with 97% accuracy against 57% for
   keyword matching.
 - **Cheap to run**: about $0.0001 per Claude call, every result cached, a hard monthly cap in code.
 - **Self-hosted**: one Docker Compose stack with health checks, a queue dashboard and daily backups
@@ -105,6 +105,10 @@ flowchart LR
 - **Topics** (`item_topics`): every topic an item was found for, accumulated across ingests.
 - **Enrichment**: runs only when an item's content changed (content hash). URL canonicalization, cross-source
   duplicate detection (one primary per canonical URL), analysis and an embedding.
+- **Low-value filter** (`src/core/lowValue.ts`): betting pages (sportsbooks such as FanDuel and DraftKings, titles
+  ending in "Odds" or "Picks", "X vs Y prediction") and press-release or SEO pages (wire services such as PR Newswire
+  and openPR, "market size … CAGR" reports, price predictions) are recognized by publisher, domain and title. They are
+  not sent to Claude and are off-topic for every topic; `/status` counts them.
 - **Analysis** (`src/llm`): one structured Claude call per item returns a short summary, typed entities and the
   technologies it is about. Results are cached by content hash and prompt version, so the same content is never sent
   twice. Before every call the month's spend (ledger: `llm_calls`) plus the call's worst case must stay under
