@@ -37,6 +37,7 @@ export function renderStatus(s: Status, opts: { llm: boolean; uptimeSec: number;
           `${s.items.total} stored, ${s.items.last24h} new in 24h`,
           `last collected ${ageLabel(s.items.lastIngestAt, opts.now) ?? "never"}`,
           `${pct(s.items.analyzed)} analyzed by Claude, ${pct(s.items.embedded)} embedded`,
+          ...(s.items.filtered ? [`${s.items.filtered} skipped as betting or press-release pages`] : []),
         ].join("\n"),
         inline: true,
       },

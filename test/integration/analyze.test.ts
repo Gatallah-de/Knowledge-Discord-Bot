@@ -10,7 +10,7 @@ import { analyzeContent } from "../../src/llm/analyze.js";
 import { storyKey, summarizeStory } from "../../src/llm/storySummary.js";
 import { NEWS_STORY_ARTICLES, NEWS_STORY_TOPIC } from "../scenarios.js";
 import { enrichItem } from "../../src/workers/enrichWorker.js";
-import { evalInputs } from "../../src/eval/dataset.js";
+import { evalInputs, isLowValue } from "../../src/eval/dataset.js";
 import { entityNodeId } from "../../src/core/graph.js";
 import { closeQueues, closeRedis, getQueue } from "../../src/queue/client.js";
 import { JOBS } from "../../src/queue/jobs.js";
@@ -209,11 +209,57 @@ describe("story summaries", () => {
 
 describe("analysis summaries", () => {
   it("never comment on whether an item is about technology", async () => {
-    const items = evalInputs(JSON.parse(readFileSync("test/fixtures/eval/items.json", "utf8")));
+    const items = evalInputs(JSON.parse(readFileSync("test/fixtures/eval/items.json", "utf8"))).filter((it) => !isLowValue(it));
     for (const it of items) {
       const r = await analyzeContent(it.hash, it.input);
       if (r.status === "skipped") throw new Error(`${it.id}: ${r.reason}`);
       expect(r.analysis.summary, it.id).not.toMatch(/technology content|not (a )?(software|tech)|limited interest|developers? (might|may|would) care/i);
     }
+  });
+});
+
+describe("low-value items", () => {
+  async function insertWithPublisher(id: string) {
+    const { input, hash, item } = byId(id);
+    await pool.query(
+      `INSERT INTO items (id, source, url, title, author, summary, raw, content_hash, published_at)
+       VALUES ($1, $2, $3, $4, $5, $6, '{}', $7, now())`,
+      [`eval-${id}`, input.source, input.url, input.title, item.publisher ?? null, input.summary, hash],
+    );
+  }
+
+  it("are not analyzed, and are off-topic: a sportsbook's odds listing and a market-report press release", async () => {
+    const { attachTopic, findTopItemsPaged } = await import("../../src/db/items.js");
+    for (const [id, topic] of [["b1", "germany"], ["b2", "kubernetes"]] as const) {
+      await insertWithPublisher(id);
+      await attachTopic(`eval-${id}`, topic);
+      expect(await enrichItem(`eval-${id}`)).toMatchObject({ analysis: "filtered", entities: 0 });
+      const { rows } = await pool.query(
+        "SELECT i.analysis_source, i.ai_summary, i.embedding IS NOT NULL AS embedded, t.relevant FROM items i JOIN item_topics t ON t.item_id = i.id WHERE i.id = $1",
+        [`eval-${id}`],
+      );
+      expect(rows[0]).toMatchObject({ analysis_source: "filtered", ai_summary: null, embedded: true, relevant: false });
+      const { items } = await findTopItemsPaged(topic, 10, 0, undefined, "7d");
+      expect(items.map((i) => i.id)).not.toContain(`eval-${id}`);
+    }
+    expect(replay.calls).toHaveLength(0);
+    // Complete as far as backfill is concerned: not enriched again.
+    expect(await runMaintenance({ task: "rescore" })).toMatchObject({ backfilled: 0 });
+  });
+
+  it("stored before the filter, are judged off-topic when re-judged, without a new analysis", async () => {
+    const { attachTopic } = await import("../../src/db/items.js");
+    await insertWithPublisher("b1");
+    await attachTopic("eval-b1", "germany");
+    // as Claude left it before the filter: analyzed, naming Germany, so on-topic
+    await pool.query(
+      `UPDATE items SET analysis_source = 'llm', enriched_hash = content_hash,
+         entities = '[{"text":"Germany","type":"PLACE"},{"text":"Spain","type":"PLACE"}]'::jsonb WHERE id = 'eval-b1'`,
+    );
+    await pool.query("UPDATE item_topics SET relevant = true, judged_with = 'relevance-v4' WHERE item_id = 'eval-b1'");
+    expect(await runMaintenance({ task: "rescore" })).toMatchObject({ rejudged: 1 });
+    const { rows } = await pool.query("SELECT relevant FROM item_topics WHERE item_id = 'eval-b1'");
+    expect(rows[0].relevant).toBe(false);
+    expect(replay.calls).toHaveLength(0);
   });
 });

@@ -13,7 +13,7 @@ import { closePool, pool } from "../src/db/pg.js";
 import { runMigrations } from "../src/db/migrate.js";
 import { analyzeContent } from "../src/llm/analyze.js";
 import { spentThisMonthUsd } from "../src/llm/client.js";
-import { evalInputs } from "../src/eval/dataset.js";
+import { evalInputs, isLowValue } from "../src/eval/dataset.js";
 import { runEval } from "../src/eval/run.js";
 import { runPairEval, type PairFile } from "../src/eval/pairs.js";
 import { summarizeStory } from "../src/llm/storySummary.js";
@@ -31,7 +31,8 @@ const ti = args.indexOf("--topic");
 const onlyTopic = ti >= 0 ? args[ti + 1] : undefined;
 const parts = ti >= 0 ? args.filter((_, i) => i !== ti && i !== ti + 1) : args;
 const want = (p: string) => parts.length === 0 || parts.includes(p);
-const evalItems = items.filter((it) => !onlyTopic || it.item.topic === onlyTopic);
+// Low-value items are filtered before analysis, so they have nothing to record.
+const evalItems = items.filter((it) => (!onlyTopic || it.item.topic === onlyTopic) && !isLowValue(it));
 let n = 0;
 for (const it of want("eval") ? evalItems : []) {
   const r = await analyzeContent(it.hash, it.input);

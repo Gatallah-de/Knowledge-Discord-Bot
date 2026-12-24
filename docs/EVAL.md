@@ -4,8 +4,10 @@ How well the bot tells what an item is about, measured on a small hand-labelled 
 
 ## The set
 
-59 synthetic items (`test/fixtures/eval/items.json`), written for this project in the style of
-the bot's sources. They are not real articles. They cover nine topics, one or more of each type
+61 items (`test/fixtures/eval/items.json`). 59 are synthetic, written for this project in the style of
+the bot's sources; they are not real articles. The other two, b1 and b2, are low-value pages the bot
+filters out before analysis (src/core/lowValue.ts): a sportsbook's odds listing, taken from a real
+Google News result for germany that Claude had judged on-topic, and a market-report press release. They cover nine topics, one or more of each type
 (src/core/topicType.ts): six software topics (react, rust, kubernetes, postgresql, python,
 webassembly), germany (news), zelda (gaming) and jwst (science). 4 of the germany items are about
 places inside Germany that don't name it (Berlin, Saxony-Anhalt, Munich Airport, the Port of
@@ -25,7 +27,8 @@ labelled as being about Kubernetes and Python although they never name them.
 
 - **Entities:** micro-averaged precision and recall against the labels. Names match ignoring
   case and punctuation ("Node.js" = "nodejs"), with no partial credit.
-- **Relevance:** precision and recall of "about the topic", plus accuracy over all 59 items.
+- **Relevance:** precision and recall of "about the topic", plus accuracy over all 61 items.
+  b1 and b2 are filtered, so they count as judged off-topic and are left out of entity scoring.
 - **Approaches compared:**
   - *heuristic / keyword:* what the bot did before M3: phrase extraction, and the topic word
     appearing in the title or text.
@@ -69,7 +72,7 @@ fails if Claude's scores drop.
 
 | Relevance | precision | recall | F1 | accuracy |
 |---|---|---|---|---|
-| keyword | 68% | 78% | 73% | 59% |
+| keyword | 65% | 78% | 71% | 57% |
 | Claude | 100% | 95% | 98% | 97% |
 | embedding | 91% | 71% | 79% | 75% |
 
@@ -182,3 +185,5 @@ its analysis with `scripts/recordLlm.ts eval` on the laptop so CI can replay it.
 | j2 | jwst | yes | JWST spots massive galaxies that formed earlier than models predict | JWST, NIRCam |
 | j3 | jwst | **no** | NASA delays the Artemis III Moon landing to 2028 | NASA, Artemis III, SpaceX, Starship |
 | j4 | jwst | **no** | JWST Logistics opens a warehouse near Columbus, Ohio | JWST Logistics, Columbus, Ohio |
+| b1 | germany | **no** (filtered) | Spain (DEZZY) v Germany (LAVA) Odds (FanDuel Sportsbook) | – |
+| b2 | kubernetes | **no** (filtered) | Kubernetes Market Size, Share, Trends and Forecast 2026-2033 \| CAGR of 23.1% (openPR.com) | – |
