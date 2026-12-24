@@ -11,3 +11,4 @@ coverage
 
 # Database backups written by the backup service
 backups/
+site.log

@@ -1,5 +1,7 @@
 # Knowledge Discord Bot
 
+**[See it live](https://gatallah-de.github.io/Knowledge-Discord-Bot/)**: today's digests, charts, trends and networks for react, germany and ai, rebuilt daily from the bot's live data.
+
 [![CI](https://github.com/Gatallah-de/Knowledge-Discord-Bot/actions/workflows/ci.yml/badge.svg)](https://github.com/Gatallah-de/Knowledge-Discord-Bot/actions/workflows/ci.yml)
 
 A TypeScript Discord bot that ingests news for a topic (software, current affairs, games, science) from several sources, deduplicates and scores
