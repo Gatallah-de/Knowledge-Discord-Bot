@@ -252,7 +252,7 @@ export async function buildTopicGraph(
 }
 
 /** weight: how many of the topic's stories mention the entity. */
-export type GNode = { id: string; label: string; weight: number };
+export type GNode = { id: string; label: string; weight: number; type?: string };
 export type GEdge = { src: string; dst: string; weight: number };
 export type Subgraph = { nodes: GNode[]; edges: GEdge[]; alsoMentioned: GNode[] };
 
@@ -285,8 +285,8 @@ export async function fetchTopicSubgraph(
   const cap = Math.max(10, Math.min(200, maxNodes));
   const excluded = await topicEntityIds(topic);
 
-  const { rows: nodeRows } = await pool.query<{ id: string; label: string; weight: number }>(
-    `SELECT n.id, n.label, e.weight
+  const { rows: nodeRows } = await pool.query<{ id: string; label: string; weight: number; type: string }>(
+    `SELECT n.id, n.label, n.type, e.weight
      FROM edges e JOIN nodes n ON n.id = e.dst
      WHERE e.src = $1 AND e.relation = 'MENTIONS' AND e.last_seen >= $2 AND NOT (n.id = ANY($4))
      ORDER BY e.weight DESC, n.label
@@ -302,7 +302,7 @@ export async function fetchTopicSubgraph(
     [ids, since],
   );
   return connectedPart(
-    nodeRows.map((r) => ({ id: r.id, label: r.label, weight: Number(r.weight) })),
+    nodeRows.map((r) => ({ id: r.id, label: r.label, weight: Number(r.weight), type: r.type })),
     edgeRows.map((e) => ({ src: e.src, dst: e.dst, weight: Number(e.weight) })),
   );
 }

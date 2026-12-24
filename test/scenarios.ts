@@ -115,3 +115,18 @@ export const ENTITY_STORIES = [
     text: "A court upheld the domestic intelligence service's classification of the Alternative for Germany as a confirmed right-wing extremist organization.",
   },
 ];
+
+/** /graph format:network: two clusters of a germany network to name (src/llm/clusterNames.ts). */
+export const CLUSTER_TOPIC = "germany";
+export const CLUSTER_INPUTS = [
+  {
+    key: "scenario-cluster-afd",
+    labels: ["Alternative for Germany", "Saxony-Anhalt", "CDU", "Bundestag", "Federal Constitutional Court"],
+    titles: ["AfD leads Saxony-Anhalt poll ahead of state election", "Bundestag debates ban procedure against AfD"],
+  },
+  {
+    key: "scenario-cluster-defence",
+    labels: ["Lockheed Martin", "Rafael", "North Rhine-Westphalia", "Bundeswehr"],
+    titles: ["North Rhine-Westphalia holds talks with Lockheed Martin and Rafael on defence investment"],
+  },
+];

@@ -19,7 +19,8 @@ import { runPairEval, type PairFile } from "../src/eval/pairs.js";
 import { summarizeStory } from "../src/llm/storySummary.js";
 import { answerQuestion } from "../src/llm/ask.js";
 import { summarizeEntity } from "../src/llm/entitySummary.js";
-import { ENTITY_NAME, ENTITY_STORIES, ENTITY_TOPIC, ASK_OFF_TOPIC, ASK_QUESTION, ASK_SOURCES, NEWS_STORY_ARTICLES, NEWS_STORY_TOPIC, STORY_ARTICLES, STORY_TOPIC } from "../test/scenarios.js";
+import { nameClusters } from "../src/llm/clusterNames.js";
+import { CLUSTER_INPUTS, CLUSTER_TOPIC, ENTITY_NAME, ENTITY_STORIES, ENTITY_TOPIC, ASK_OFF_TOPIC, ASK_QUESTION, ASK_SOURCES, NEWS_STORY_ARTICLES, NEWS_STORY_TOPIC, STORY_ARTICLES, STORY_TOPIC } from "../test/scenarios.js";
 
 if (!env.LLM_RECORD_DIR) throw new Error("Set LLM_RECORD_DIR (e.g. test/fixtures/llm)");
 if (!env.ANTHROPIC_API_KEY) throw new Error("Set ANTHROPIC_API_KEY");
@@ -54,6 +55,8 @@ if (want("scenarios")) {
   for (const q of [ASK_QUESTION, ASK_OFF_TOPIC]) console.log("ask:", JSON.stringify(await answerQuestion(q, ASK_SOURCES)));
   const card = await summarizeEntity({ entityId: "scenario", name: ENTITY_NAME, topic: ENTITY_TOPIC, window: "7d", stories: ENTITY_STORIES });
   console.log("entity summary:", JSON.stringify(card));
+  const named = await nameClusters(CLUSTER_TOPIC, CLUSTER_INPUTS);
+  console.log("cluster names:", JSON.stringify([...named.names]));
 }
 console.log(`recorded ${n} analyses (and the scenarios, if asked) into ${env.LLM_RECORD_DIR}; this month's spend in this database: $${(await spentThisMonthUsd()).toFixed(6)}`);
 await closePool();
