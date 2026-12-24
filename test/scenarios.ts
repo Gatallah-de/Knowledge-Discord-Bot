@@ -91,3 +91,27 @@ export const ASK_SOURCES = [
 
 export const ASK_QUESTION = "What changed in React 20?";
 export const ASK_OFF_TOPIC = "Who won the last football world cup?";
+
+/** /entity: what three stories say about one entity (src/llm/entitySummary.ts). Newest first. */
+export const ENTITY_TOPIC = "germany";
+export const ENTITY_NAME = "Alternative for Germany";
+export const ENTITY_STORIES = [
+  {
+    id: "entity-1",
+    source: "gnews",
+    title: "AfD leads Saxony-Anhalt poll ahead of state election",
+    text: "A new survey puts the Alternative for Germany at 39 percent in Saxony-Anhalt, eight points ahead of the CDU, nine months before the state election.",
+  },
+  {
+    id: "entity-2",
+    source: "rss",
+    title: "Bundestag debates ban procedure against AfD",
+    text: "Members of the Bundestag debated whether to ask the Federal Constitutional Court to examine a ban of the AfD. No vote was held.",
+  },
+  {
+    id: "entity-3",
+    source: "rss",
+    title: "Domestic intelligence keeps AfD classification as extremist",
+    text: "A court upheld the domestic intelligence service's classification of the Alternative for Germany as a confirmed right-wing extremist organization.",
+  },
+];
