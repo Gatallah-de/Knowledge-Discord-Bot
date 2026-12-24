@@ -25,7 +25,7 @@ local sentence embeddings (**transformers.js**), and **graphology** + **node-can
 
 ![Entity graph for "react" over 7 days, rendered by /graph](docs/img/graph-react.png)
 
-*`/graph topic:react format:image window:7d` on live data (December 2026): entities Claude found in a week of
+*`/graph topic:react format:network window:7d` on live data (December 2026): entities Claude found in a week of
 React stories (never React itself), sized by how many stories mention them, colored by community; entities
 with no link to another are listed under the image instead.*
 
@@ -36,7 +36,7 @@ with no link to another are listed under the image instead.*
 | `/digest topic [window] [sources] [type]` | The topic's top stories (from its type's sources unless `sources` is given): articles about the same thing are grouped across sources, each story gets one summary; Prev/Next/Refresh buttons |
 | `/ask question [topic]` | Answers from the stored stories only, citing them as [1], [2]…; says so when they don't cover the question |
 | `/follow add|remove|list` | A channel gets a topic's digest every day at an hour (UTC); `add` takes `type` too. Defaults to members with Manage Channels; adjustable in Server Settings → Integrations |
-| `/graph topic [max] [format] [window]` | Entity co-occurrence graph as text, or as a PNG (ForceAtlas2 layout, Louvain communities): linked entities drawn and labelled, the rest listed as "Also mentioned" |
+| `/graph topic [format] [window] [max]` | Default `chart`: the top 10 entities in the window (default 7d) as a ranked bar chart, by stories mentioning them, colored by type (person, organization, place, product/technology, other), with ↑/↓ against the window of the same length before. `network`: the co-occurrence graph as a PNG (ForceAtlas2 layout, Louvain communities), linked entities drawn and labelled, the rest listed as "Also mentioned"; `text`: the same as text |
 | `/entities topic [limit]` | Debug: recent items with extracted entities; full rows attached as JSON |
 | `/inspect id` | Debug: one stored item, including canonical URL, duplicate link and score |
 | `/sources` | Lists registered and enabled sources, and which are queried per topic type |
