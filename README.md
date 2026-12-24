@@ -1,6 +1,6 @@
 # Knowledge Discord Bot
 
-**[See it live](https://gatallah-de.github.io/Knowledge-Discord-Bot/)**: today's digests, charts, trends and networks for react, germany and ai, rebuilt daily from the bot's live data.
+**[See it live](https://gatallah-de.github.io/Knowledge-Discord-Bot/)**: today's digests, charts, trends and networks for react, germany and ai, rebuilt daily from the bot's live data. How the hard parts were solved, with the measured numbers: [docs/DESIGN.md](docs/DESIGN.md).
 
 [![CI](https://github.com/Gatallah-de/Knowledge-Discord-Bot/actions/workflows/ci.yml/badge.svg)](https://github.com/Gatallah-de/Knowledge-Discord-Bot/actions/workflows/ci.yml)
 
