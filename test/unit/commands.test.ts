@@ -6,7 +6,7 @@ const json = Object.fromEntries(Object.entries(handlers).map(([name, m]) => [nam
 
 describe("slash commands", () => {
   it("registers the expected set, each serializable", () => {
-    expect(Object.keys(json).sort()).toEqual(["ask", "digest", "entities", "follow", "graph", "inspect", "sources", "status", "trends"]);
+    expect(Object.keys(json).sort()).toEqual(["ask", "digest", "entities", "entity", "follow", "graph", "inspect", "sources", "status", "trends"]);
     for (const [name, body] of Object.entries(json)) expect(body.name).toBe(name);
   });
 

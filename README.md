@@ -38,13 +38,14 @@ with no link to another are listed under the image instead.*
 | `/follow add|remove|list` | A channel gets a topic's digest every day at an hour (UTC); `add` takes `type` too. Defaults to members with Manage Channels; adjustable in Server Settings → Integrations |
 | `/graph topic [format] [window] [max]` | Default `chart`: the top 10 entities in the window (default 7d) as a ranked bar chart, by stories mentioning them, colored by type (person, organization, place, product/technology, other), with ↑/↓ against the window of the same length before. `network`: the co-occurrence graph as a PNG (ForceAtlas2 layout, Louvain communities), linked entities drawn and labelled, the rest listed as "Also mentioned"; `text`: the same as text |
 | `/trends topic [window]` | The entities whose mentions rose most against the window of the same length before (default 7d), each with its count change, a per-day sparkline and its best story in the window |
+| `/entity name topic [window]` | A card about one entity in the topic's stories (default 7d): Claude's two or three sentences on what they say about it (cached per entity, topic and window until new stories arrive), related entities and the latest 3 stories. `name` autocompletes from the stored entities |
 | `/entities topic [limit]` | Debug: recent items with extracted entities; full rows attached as JSON |
 | `/inspect id` | Debug: one stored item, including canonical URL, duplicate link and score |
 | `/sources` | Lists registered and enabled sources, and which are queried per topic type |
 | `/status` | Queues, collected stories, this month's Claude spend against the cap (Manage Channels by default) |
 
 Commands are registered on every startup: to `DEV_GUILD_ID` if set (instant), otherwise globally (can take up to an hour).
-`/digest`, `/graph`, `/trends`, `/ask` and `/follow` allow `RATE_LIMIT_PER_MINUTE` uses per user each (default 4), and `/ask` has a
+`/digest`, `/graph`, `/trends`, `/entity`, `/ask` and `/follow` allow `RATE_LIMIT_PER_MINUTE` uses per user each (default 4), and `/ask` has a
 bot-wide daily cap (`ASK_DAILY_LIMIT`, default 100).
 
 ## Architecture
@@ -242,6 +243,7 @@ recorded calls:
 | Topic classification | once per topic | $0.00004 | $0.0003 (a country, with its match terms) |
 | Place check | once per news topic that is not a region; once per place for a region topic | $0.00002 | $0.00010 |
 | `/ask` | per question | $0.00012 | $0.00017 |
+| `/entity` summary | per entity, topic and window; again when new stories arrive | $0.00016 | $0.00019 |
 
 Every result is cached, so a refreshed digest or a repeated post costs nothing. `/status` shows the month's spend;
 the cap (`LLM_MONTHLY_BUDGET_USD`, default $5) is checked before every call, and past it the bot falls back to

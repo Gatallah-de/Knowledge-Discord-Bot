@@ -1,0 +1,76 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 300,
+    "thinking": {
+      "type": "disabled"
+    },
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "summary": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "summary"
+          ]
+        }
+      }
+    },
+    "system": [
+      {
+        "type": "text",
+        "text": "You write the summary on an entity card in a Discord news bot. An entity is a person, organization, place, product, technology or event that the bot's stories mention.\n\nYou receive the entity's name, the topic of the stories, and up to 12 recent stories that mention the entity: for each, its source, title and the short summary or text the source provides.\n\nReturn JSON with one field, summary: two or three sentences, at most 70 words, saying what the stories say about this entity: what it did or announced, what happened to it, or how it figures in the news about the topic. If it is only mentioned in passing, say briefly in what context.\n\nRules:\n- Use only facts present in the stories. Never invent numbers, dates, names, quotes or reactions.\n- Combine the stories; do not summarize them one by one, and do not mention the sources or how many stories there are.\n- Summarize; never comment. Do not say whether the entity is relevant, interesting or important.\n- Plain, neutral wording. No hype, no emoji, no markdown. Keep names in their canonical spelling.",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "entity: Alternative for Germany\ntopic: germany\n\nstory 1\nsource: gnews\ntitle: AfD leads Saxony-Anhalt poll ahead of state election\ntext: A new survey puts the Alternative for Germany at 39 percent in Saxony-Anhalt, eight points ahead of the CDU, nine months before the state election.\n\nstory 2\nsource: rss\ntitle: Bundestag debates ban procedure against AfD\ntext: Members of the Bundestag debated whether to ask the Federal Constitutional Court to examine a ban of the AfD. No vote was held.\n\nstory 3\nsource: rss\ntitle: Domestic intelligence keeps AfD classification as extremist\ntext: A court upheld the domestic intelligence service's classification of the Alternative for Germany as a confirmed right-wing extremist organization."
+      }
+    ]
+  },
+  "status": 200,
+  "response": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011CiKupY7j3h34oPXiLdRrL",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"summary\": \"The Alternative for Germany leads a new poll in Saxony-Anhalt with 39 percent, eight points ahead of the CDU, ahead of the state election. Bundestag members debated whether to ask the Federal Constitutional Court to examine a ban of the party, but no vote was held. A court upheld the domestic intelligence service's classification of the AfD as a confirmed right-wing extremist organization.\"}"
+      }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+      "input_tokens": 269,
+      "cache_creation_input_tokens": 519,
+      "cache_read_input_tokens": 0,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 519,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "output_tokens": 140,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "service_tier": "standard",
+      "inference_geo": "global",
+      "speed": "standard"
+    },
+    "diagnostics": null
+  }
+}

@@ -13,6 +13,7 @@ import * as ask from "./ask.js";
 import * as followCmd from "./follow.js";
 import * as status from "./status.js";
 import * as trends from "./trends.js";
+import * as entity from "./entity.js";
 
 import type { SlashCommandModule } from "./_types.js";
 
@@ -27,6 +28,7 @@ const modules: Record<string, SlashCommandModule> = {
   follow: followCmd,
   status,
   trends,
+  entity,
 };
 
 type SlashJSON = ReturnType<SlashCommandBuilder["toJSON"]>;
