@@ -107,7 +107,7 @@ describe("posting", () => {
     const embed = posts[0].body.embeds![0];
     expect(embed.title).toBe("Daily digest: react");
     expect(embed.description).toMatch(/^\*\*1\. \[React 20 ships a compiler[\s\S]*\n> /);
-    expect(posts[0].body.components).toHaveLength(3); // Prev/Refresh/Next, then 👍 and 👎 for the one story
+    expect(posts[0].body.components).toHaveLength(1); // Prev/Refresh/Next only, no vote buttons
     const { rows } = await pool.query("SELECT last_posted_at FROM subscriptions WHERE id = $1", [r.subscription.id]);
     expect(rows[0].last_posted_at).not.toBeNull();
   });

@@ -14,8 +14,7 @@
     "test:integration": "vitest run --project integration",
     "test:all": "vitest run",
     "test:watch": "vitest --project unit",
-    "eval": "tsx scripts/eval.ts",
-    "export-votes": "tsx src/cli/exportVotes.ts"
+    "eval": "tsx scripts/eval.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

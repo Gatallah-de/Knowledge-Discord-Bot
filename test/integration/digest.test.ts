@@ -225,9 +225,9 @@ describe("page size", () => {
       expect((text.match(/\[/g) ?? []).length).toBe((text.match(/\]\(https:[^)\s]+\)/g) ?? []).length);
       const numbers = [...text.matchAll(/^\*\*(\d+)\. \[/gm)].map((m) => Number(m[1]));
       expect(numbers.length).toBeLessThan(5); // these stories are too big for five a page
-      // vote buttons carry the stories' numbers
-      const up = (d.components[1]?.components ?? []).map((c) => (c.toJSON() as { label: string }).label);
-      expect(up).toEqual(numbers.map(String));
+      // only the Prev/Refresh/Next row: no vote buttons
+      expect(d.components).toHaveLength(1);
+      expect(JSON.stringify(d.components.map((r) => r.toJSON()))).not.toMatch(/"vote:|👍|👎/);
       seen.push(...numbers);
     }
     expect(seen).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]); // each story once, in order

@@ -106,22 +106,6 @@ p1 merged in the live germany digest on 2026-12-24: its articles share only Germ
 the topic) and each one's publisher. The React pairs share only React, the topic, so shared
 entities alone would have split them too; Claude's same-event answer decides these.
 
-## Adding items from votes
-
-The 👍/👎 buttons under digest stories collect labels from real use. To turn them into evaluation items:
-
-```bash
-# on the laptop
-cd ~/knowledge-bot && docker compose exec -T bot node dist/cli/exportVotes.js > votes.json
-# locally
-npm run export-votes -- votes.json
-```
-
-Each voted story becomes an item in the format of `test/fixtures/eval/items.json`: on-topic when 👍 outnumber 👎,
-off-topic when 👎 do; ties are left out. Each item keeps its vote counts. Entities are left empty, because the
-set's entity labels are written by hand. Before copying an item in, check its label, fill in its entities, then record
-its analysis with `scripts/recordLlm.ts eval` on the laptop so CI can replay it.
-
 ## Labelled items
 
 | id | topic | about the topic? | title | labelled entities |
