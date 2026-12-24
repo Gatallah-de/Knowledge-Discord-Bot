@@ -128,6 +128,31 @@ docker compose down          # stop; keeps all data
 docker compose down -v       # stop and DELETE the database, Redis and log volumes (backups/ stays)
 ```
 
+## Demo site
+
+`scripts/publish-site.sh` builds a static page from the live data (today's digests, the top-entities
+chart, trends and the network for each topic in `SITE_TOPICS`, default `react,germany,ai`) inside the
+running bot container, and force-pushes only the generated files (`index.html`, `img/*.png`,
+`.nojekyll`) as a single commit to the `gh-pages` branch. GitHub Pages serves that branch at
+https://gatallah-de.github.io/Knowledge-Discord-Bot/. Nothing outside the laptop reaches the database.
+
+One-time setup on the laptop:
+
+```bash
+ssh-keygen -t ed25519 -N "" -C "knowledge-bot pages" -f ~/.ssh/knowledge-bot-pages
+# add ~/.ssh/knowledge-bot-pages.pub as a deploy key with write access:
+gh repo deploy-key add ~/.ssh/knowledge-bot-pages.pub --allow-write --title "knowledge-bot pages (laptop)"
+~/knowledge-bot/scripts/publish-site.sh          # first build creates gh-pages
+# then Settings → Pages → Deploy from a branch → gh-pages, / (root)
+( crontab -l 2>/dev/null; echo '30 6 * * * $HOME/knowledge-bot/scripts/publish-site.sh >> $HOME/knowledge-bot/site.log 2>&1' ) | crontab -
+```
+
+The script refuses to publish if the build produced any other file. A deploy key with write access
+can push to every branch of the repository, so keep it on the laptop only; protecting `main` with a
+branch rule stops it from touching code. A build takes a few minutes: each topic is fetched and
+Claude judges its new items first, as `/digest` does. Adding a topic adds its analysis cost
+(about $0.01 a day for a busy one).
+
 ## Commands show up twice
 
 The bot registers its commands to one server when `DEV_GUILD_ID` is set, and globally when it isn't. If both sets

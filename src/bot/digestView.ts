@@ -21,7 +21,7 @@ const MAX_RELATED = 2;
 export const DESCRIPTION_LIMIT = 4096;
 const STORY_SEPARATOR = "\n\n";
 /** Longest summary shown (formatStory). */
-const SUMMARY_MAX = 320;
+export const SUMMARY_MAX = 320;
 /** Visible text of an "Also:" link: Google News URLs alone take 150–700 characters. */
 const RELATED_TITLE_MAX = 60;
 /** Room for what can grow after a page is laid out: an engagement count, the age label. */
@@ -64,7 +64,7 @@ export function ageLabel(iso: string | null | undefined, now = Date.now()): stri
   return `${Math.floor(h / 24)}d ago`;
 }
 
-function itemTitle(i: StoryItem, max = 110): string {
+export function itemTitle(i: StoryItem, max = 110): string {
   return linkText(truncate(i.title ?? i.url, max));
 }
 
@@ -130,7 +130,7 @@ export function formatStory(s: Story, n: number, summary: string | null, now = D
 }
 
 /** Summary for a story: Claude's for multi-article stories, else the item's own. */
-async function storySummary(topic: string, s: Story): Promise<string | null> {
+export async function storySummary(topic: string, s: Story): Promise<string | null> {
   const own = s.lead.ai_summary ?? null;
   if (s.members.length < 2) return own ?? (truncateSentences(s.lead.summary, 240) || null);
   try {
