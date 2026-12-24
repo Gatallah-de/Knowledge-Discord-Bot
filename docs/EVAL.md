@@ -57,7 +57,7 @@ replayed from `test/fixtures/llm`, so the numbers are reproducible without a key
 
 ```bash
 docker compose up -d postgres redis
-PG_URL=postgres://postgres:postgres@localhost:55432/knowbot REDIS_URL=redis://localhost:56379 npm run eval
+PG_URL=postgres://postgres:postgres@localhost:55432/synapse REDIS_URL=redis://localhost:56379 npm run eval
 ```
 
 ### The CI gate

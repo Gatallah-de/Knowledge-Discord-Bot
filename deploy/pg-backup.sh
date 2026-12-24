@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Daily Postgres backups for the knowledge-bot stack (runs in the `backup` service).
+# Daily Postgres backups for the synapse stack (runs in the `backup` service).
 #
 #   pg-backup.sh          loop: back up at BACKUP_HOUR every day (and at start if the last
 #                         backup is older than a day), keep BACKUP_KEEP_DAYS days of dumps
@@ -8,7 +8,7 @@
 # Dumps are pg_dump custom format (-Fc): restore with pg_restore (see docs/DEPLOY.md).
 set -euo pipefail
 
-: "${PGHOST:=postgres}" "${PGUSER:=postgres}" "${PGDATABASE:=knowbot}"
+: "${PGHOST:=postgres}" "${PGUSER:=postgres}" "${PGDATABASE:=synapse}"
 : "${BACKUP_DIR:=/backups}" "${BACKUP_HOUR:=3}" "${BACKUP_KEEP_DAYS:=14}"
 export PGHOST PGUSER PGDATABASE
 
@@ -16,13 +16,13 @@ log() { echo "$(date -u +%FT%TZ) [backup] $*"; }
 
 backup() {
   local name tmp
-  name="knowbot-$(date -u +%Y%m%d-%H%M%S).dump"
+  name="synapse-$(date -u +%Y%m%d-%H%M%S).dump"
   tmp="$BACKUP_DIR/.$name.partial"
   pg_dump -Fc --no-owner -f "$tmp"
   pg_restore --list "$tmp" >/dev/null # refuse to keep a dump that can't be read back
   mv "$tmp" "$BACKUP_DIR/$name"
   log "wrote $name ($(du -h "$BACKUP_DIR/$name" | cut -f1))"
-  find "$BACKUP_DIR" -maxdepth 1 -name 'knowbot-*.dump' -mtime +"$BACKUP_KEEP_DAYS" -print -delete |
+  find "$BACKUP_DIR" -maxdepth 1 -name 'synapse-*.dump' -mtime +"$BACKUP_KEEP_DAYS" -print -delete |
     sed 's/^/  pruned /'
 }
 
@@ -33,7 +33,7 @@ if [[ "${1:-}" == "--once" ]]; then
 fi
 
 log "daily at ${BACKUP_HOUR}:00 UTC, keeping ${BACKUP_KEEP_DAYS} days, into $BACKUP_DIR"
-if [[ -z "$(find "$BACKUP_DIR" -maxdepth 1 -name 'knowbot-*.dump' -mmin -1440 -print -quit)" ]]; then
+if [[ -z "$(find "$BACKUP_DIR" -maxdepth 1 -name 'synapse-*.dump' -mmin -1440 -print -quit)" ]]; then
   backup || log "backup failed; retrying at the next scheduled time"
 fi
 while true; do

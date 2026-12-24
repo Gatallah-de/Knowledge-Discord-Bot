@@ -1,14 +1,14 @@
 # Deploying on a Linux host
 
-The bot runs as its own Docker Compose project (`knowledge-bot`): its own network, volumes and container names, so
+The bot runs as its own Docker Compose project (`synapse`): its own network, volumes and container names, so
 it sits beside other stacks such as Curio without touching them. It publishes no public ports. Postgres and Redis
 are bound to `127.0.0.1` on `55432` and `56379` for local tools only; Discord bots make outbound connections only.
 
 | Service | What it does | Data |
 |---|---|---|
-| `postgres` | Postgres 16 with pgvector | volume `knowledge-bot_pgdata` |
-| `redis` | Queues, job schedulers (`/follow` posts, rescoring), rate limits | volume `knowledge-bot_redisdata` (append-only file) |
-| `bot` | Discord bot and all workers; applies migrations on start; healthy while Discord and every worker run | logs in volume `knowledge-bot_botlogs` |
+| `postgres` | Postgres 16 with pgvector | volume `synapse_pgdata` |
+| `redis` | Queues, job schedulers (`/follow` posts, rescoring), rate limits | volume `synapse_redisdata` (append-only file) |
+| `bot` | Discord bot and all workers; applies migrations on start; healthy while Discord and every worker run | logs in volume `synapse_botlogs` |
 | `dashboard` | Queue dashboard (bull-board) on `127.0.0.1:53000` (`KB_DASHBOARD_PORT`) | – |
 | `backup` | Daily `pg_dump`, kept for 14 days | host directory `./backups` |
 
@@ -38,8 +38,8 @@ In the [Discord Developer Portal](https://discord.com/developers/applications):
 ## 2. Install
 
 ```bash
-git clone https://github.com/Gatallah-de/Knowledge-Discord-Bot.git ~/knowledge-bot
-cd ~/knowledge-bot
+git clone https://github.com/Gatallah-de/synapse.git ~/synapse
+cd ~/synapse
 cp .env.example .env && chmod 600 .env
 mkdir -p backups        # create it as your user, so the backup service can write to it
 ```
@@ -75,7 +75,7 @@ Then try `/sources` and `/digest topic:rust` in your server.
 **Update to the latest version**
 
 ```bash
-cd ~/knowledge-bot && git pull && docker compose up -d --build
+cd ~/synapse && git pull && docker compose up -d --build
 ```
 
 Migrations run automatically when the bot starts.
@@ -95,8 +95,8 @@ Set `DASHBOARD_PASSWORD` in `.env` to add a password prompt as well. Retrying or
 volume, one file a day for 14 days (`LOG_KEEP_FILES`):
 
 ```bash
-docker compose exec bot ls /var/log/knowledge-bot
-docker compose exec bot sh -c 'tail -f /var/log/knowledge-bot/bot.*.log'
+docker compose exec bot ls /var/log/synapse
+docker compose exec bot sh -c 'tail -f /var/log/synapse/bot.*.log'
 ```
 
 **Backups.** The `backup` service dumps the database every day at 03:00 UTC (`KB_BACKUP_HOUR`) into `./backups`, and
@@ -116,8 +116,8 @@ survive the disk.
 
 ```bash
 docker compose stop bot
-docker compose exec -T postgres pg_restore -U postgres -d knowbot --clean --if-exists --no-owner \
-  < backups/knowbot-YYYYMMDD-HHMMSS.dump
+docker compose exec -T postgres pg_restore -U postgres -d synapse --clean --if-exists --no-owner \
+  < backups/synapse-YYYYMMDD-HHMMSS.dump
 docker compose start bot
 ```
 
@@ -134,17 +134,17 @@ docker compose down -v       # stop and DELETE the database, Redis and log volum
 chart, trends and the network for each topic in `SITE_TOPICS`, default `react,germany,ai`) inside the
 running bot container, and force-pushes only the generated files (`index.html`, `img/*.png`,
 `.nojekyll`) as a single commit to the `gh-pages` branch. GitHub Pages serves that branch at
-https://gatallah-de.github.io/Knowledge-Discord-Bot/. Nothing outside the laptop reaches the database.
+https://gatallah-de.github.io/synapse/. Nothing outside the laptop reaches the database.
 
 One-time setup on the laptop:
 
 ```bash
-ssh-keygen -t ed25519 -N "" -C "knowledge-bot pages" -f ~/.ssh/knowledge-bot-pages
-# add ~/.ssh/knowledge-bot-pages.pub as a deploy key with write access:
-gh repo deploy-key add ~/.ssh/knowledge-bot-pages.pub --allow-write --title "knowledge-bot pages (laptop)"
-~/knowledge-bot/scripts/publish-site.sh          # first build creates gh-pages
+ssh-keygen -t ed25519 -N "" -C "synapse pages" -f ~/.ssh/synapse-pages
+# add ~/.ssh/synapse-pages.pub as a deploy key with write access:
+gh repo deploy-key add ~/.ssh/synapse-pages.pub --allow-write --title "synapse pages (laptop)"
+~/synapse/scripts/publish-site.sh          # first build creates gh-pages
 # then Settings → Pages → Deploy from a branch → gh-pages, / (root)
-( crontab -l 2>/dev/null; echo '30 6 * * * $HOME/knowledge-bot/scripts/publish-site.sh >> $HOME/knowledge-bot/site.log 2>&1' ) | crontab -
+( crontab -l 2>/dev/null; echo '30 6 * * * $HOME/synapse/scripts/publish-site.sh >> $HOME/synapse/site.log 2>&1' ) | crontab -
 ```
 
 The script refuses to publish if the build produced any other file. A deploy key with write access

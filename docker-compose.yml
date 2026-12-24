@@ -1,5 +1,5 @@
 # Own project name → own network/volumes, so it can run beside other stacks (e.g. Curio).
-name: knowledge-bot
+name: synapse
 
 services:
   postgres:
@@ -8,12 +8,12 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: knowbot
+      POSTGRES_DB: synapse
     # Published on loopback only, for local tools / `npm run dev`. Change the host port via KB_PG_PORT.
     ports: ["127.0.0.1:${KB_PG_PORT:-55432}:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d knowbot"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d synapse"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -32,7 +32,7 @@ services:
 
   bot:
     build: .
-    image: knowledge-bot:local
+    image: synapse:local
     restart: unless-stopped
     # Healthy while Discord is connected and every worker runs (src/bot/heartbeat.ts).
     healthcheck:
@@ -46,11 +46,11 @@ services:
         required: false
     environment:
       # Inside the compose network the bot talks to the services directly.
-      PG_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/knowbot
+      PG_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/synapse
       REDIS_URL: redis://redis:6379
       NODE_ENV: production
-      LOG_DIR: /var/log/knowledge-bot
-    volumes: [botlogs:/var/log/knowledge-bot]
+      LOG_DIR: /var/log/synapse
+    volumes: [botlogs:/var/log/synapse]
     # Docker's own copy of stdout is rotated too; the full history is in the botlogs volume.
     logging:
       driver: json-file
@@ -62,14 +62,14 @@ services:
   # Queue dashboard (bull-board), on 127.0.0.1 only. See docs/DEPLOY.md for the SSH tunnel.
   dashboard:
     build: .
-    image: knowledge-bot:local
+    image: synapse:local
     restart: unless-stopped
     command: ["node", "dist/dashboard/index.js"]
     env_file:
       - path: .env
         required: false
     environment:
-      PG_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/knowbot
+      PG_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/synapse
       REDIS_URL: redis://redis:6379
       NODE_ENV: production
       DASHBOARD_PORT: 3000
@@ -95,7 +95,7 @@ services:
       PGHOST: postgres
       PGUSER: postgres
       PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      PGDATABASE: knowbot
+      PGDATABASE: synapse
       BACKUP_HOUR: ${KB_BACKUP_HOUR:-3}
       BACKUP_KEEP_DAYS: ${KB_BACKUP_KEEP_DAYS:-14}
     volumes:

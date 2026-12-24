@@ -18,7 +18,7 @@ export function basicAuth(password: string) {
     const given = header.startsWith("Basic ") ? Buffer.from(header.slice(6), "base64").toString().split(":").slice(1).join(":") : "";
     const ok = given.length === password.length && timingSafeEqual(Buffer.from(given), expected);
     if (ok) return next();
-    res.set("WWW-Authenticate", 'Basic realm="knowledge-bot queues"').status(401).send("Authentication required");
+    res.set("WWW-Authenticate", 'Basic realm="Synapse queues"').status(401).send("Authentication required");
   };
 }
 
@@ -28,7 +28,7 @@ export function createDashboard(): express.Express {
   createBullBoard({
     queues: Object.values(JOBS).map((name) => new BullMQAdapter(getQueue(name))),
     serverAdapter,
-    options: { uiConfig: { boardTitle: "knowledge-bot" } },
+    options: { uiConfig: { boardTitle: "Synapse" } },
   });
   const app = express();
   app.disable("x-powered-by");

@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 import type { Client } from "discord.js";
 import type { Worker } from "bullmq";
 
-export const HEARTBEAT_FILE = process.env.HEARTBEAT_FILE ?? "/tmp/knowledge-bot.heartbeat";
+export const HEARTBEAT_FILE = process.env.HEARTBEAT_FILE ?? "/tmp/synapse.heartbeat";
 export const HEARTBEAT_MAX_AGE_MS = 90_000;
 
 export function isAlive(client: Pick<Client, "isReady">, workers: Array<Pick<Worker, "isRunning">>): boolean {

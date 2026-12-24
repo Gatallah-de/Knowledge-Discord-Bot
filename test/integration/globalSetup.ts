@@ -16,7 +16,7 @@ const REDIS_IMAGE = "redis:7";
 
 export default async function setup(project: TestProject) {
   const [pg, redis]: [StartedPostgreSqlContainer, StartedRedisContainer] = await Promise.all([
-    new PostgreSqlContainer(PG_IMAGE).withDatabase("knowbot").start(),
+    new PostgreSqlContainer(PG_IMAGE).withDatabase("synapse").start(),
     new RedisContainer(REDIS_IMAGE).start(),
   ]);
   project.provide("pgUrl", pg.getConnectionUri());

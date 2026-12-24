@@ -1,8 +1,15 @@
-# Knowledge Discord Bot
+# Synapse
 
-**[See it live](https://gatallah-de.github.io/Knowledge-Discord-Bot/)**: today's digests, charts, trends and networks for react, germany and ai, rebuilt daily from the bot's live data. How the hard parts were solved, with the measured numbers: [docs/DESIGN.md](docs/DESIGN.md).
+AI news intelligence for Discord: collects tech and world news, uses Claude to summarize and cluster stories, and maps who's in the news.
 
-[![CI](https://github.com/Gatallah-de/Knowledge-Discord-Bot/actions/workflows/ci.yml/badge.svg)](https://github.com/Gatallah-de/Knowledge-Discord-Bot/actions/workflows/ci.yml)
+![Entity network for "germany" over 7 days, rendered by /graph format:network](docs/img/graph-germany.png)
+
+*`/graph topic:germany format:network window:7d` on live data (December 2026): who and what the week's German news
+mentions together, colored by type (person, organization, place, product), in clusters Claude named.*
+
+**[See it live](https://gatallah-de.github.io/synapse/)**: today's digests, charts, trends and networks for react, germany and ai, rebuilt daily from the bot's live data. How the hard parts were solved, with the measured numbers: [docs/DESIGN.md](docs/DESIGN.md).
+
+[![CI](https://github.com/Gatallah-de/synapse/actions/workflows/ci.yml/badge.svg)](https://github.com/Gatallah-de/synapse/actions/workflows/ci.yml)
 
 A TypeScript Discord bot that ingests news for a topic (software, current affairs, games, science) from several sources, deduplicates and scores
 the items, has Claude summarize them and pull out typed entities, builds an entity co-occurrence graph, and serves
@@ -56,7 +63,7 @@ bot-wide daily cap (`ASK_DAILY_LIMIT`, default 100).
 flowchart LR
   user([Discord users]) <-->|slash commands, buttons| bot
 
-  subgraph stack [Docker Compose stack: knowledge-bot]
+  subgraph stack [Docker Compose stack: synapse]
     bot[bot<br/>discord.js + all workers]
     dash[dashboard<br/>bull-board, 127.0.0.1 only]
     redis[(Redis<br/>BullMQ queues, schedulers,<br/>rate limits)]
@@ -191,7 +198,7 @@ docker compose up -d postgres redis
 npm run dev
 ```
 
-The compose project is called `knowledge-bot` and has its own network and volumes, so it can run beside other
+The compose project is called `synapse` and has its own network and volumes, so it can run beside other
 stacks. Postgres and Redis are published on **127.0.0.1 only**, on ports `55432` and `56379` by default, chosen to
 avoid clashing with a local Postgres or Redis. Override them with `KB_PG_PORT` and `KB_REDIS_PORT` in `.env`.
 The `bot` container needs no published ports (Discord bots only make outbound connections).

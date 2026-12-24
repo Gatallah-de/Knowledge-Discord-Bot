@@ -31,6 +31,6 @@ ENV EMBED_CACHE_DIR=/app/models EMBED_ALLOW_DOWNLOAD=false
 RUN EMBED_ALLOW_DOWNLOAD=true PG_URL=postgres://build@localhost/build REDIS_URL=redis://localhost:6379 \
     node dist/embed/warmup.js
 # Log directory; docker-compose mounts a volume here (it inherits this ownership).
-RUN mkdir -p /var/log/knowledge-bot && chown node:node /var/log/knowledge-bot
+RUN mkdir -p /var/log/synapse && chown node:node /var/log/synapse
 USER node
 CMD ["node", "dist/bot/index.js"]
