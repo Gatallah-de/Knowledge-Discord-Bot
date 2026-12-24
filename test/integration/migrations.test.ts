@@ -42,7 +42,7 @@ describe("runMigrations", () => {
   it("creates the schema on an empty database, then is a no-op", async () => {
     const { pool } = await freshDb();
     expect(await runMigrations(pool)).toEqual({ applied: ALL, alreadyApplied: 0 });
-    expect(await tables(pool)).toEqual(["digest_snapshots", "edges", "failed_jobs", "item_analyses", "item_entities", "item_topics", "items", "llm_calls", "nodes", "place_checks", "region_topics", "schema_migrations", "story_pair_checks", "story_summaries", "story_votes", "subscriptions", "topic_fetches", "topic_types"]);
+    expect(await tables(pool)).toEqual(["digest_snapshots", "edges", "entity_aliases", "failed_jobs", "item_analyses", "item_entities", "item_topics", "items", "llm_calls", "nodes", "place_checks", "region_topics", "schema_migrations", "story_pair_checks", "story_summaries", "story_votes", "subscriptions", "topic_fetches", "topic_types"]);
     expect(await runMigrations(pool)).toEqual({ applied: [], alreadyApplied: ALL.length });
   });
 
@@ -106,8 +106,10 @@ describe("0002_item_topics", () => {
 });
 
 describe("0004_item_entities", () => {
-  it("backfills entity links with the same node ids the code computes", async () => {
-    const { entityNodeId } = await import("../../src/core/graph.js");
+  it("backfills entity links with the node ids the code computed then", async () => {
+    // Node ids before 0020 (type and name); maintenance relinks items under today's ids.
+    const { hashId } = await import("../../src/util/hashing.js");
+    const entityNodeId = (e: { text: string; type: string }) => hashId(["entity", (e.type.trim() || "TERM").toLowerCase(), e.text.trim().toLowerCase()]);
     const { pool } = await freshDb();
     await runMigrations(pool, { dir: migrationsDir({}, ["0001_initial.sql", "0002_item_topics.sql", "0003_dedupe_indexes.sql"]) });
     const entities = [{ text: "WebAssembly", type: "TERM" }, { text: " Rust ", type: "" }, { text: "", type: "TERM" }];

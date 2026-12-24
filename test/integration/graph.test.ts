@@ -110,14 +110,16 @@ describe("concurrent builds", () => {
 });
 
 describe("fetchTopicSubgraph", () => {
-  it("returns the topic, its most-mentioned entities and the edges among them", async () => {
+  it("returns the most-mentioned entities and the co-occurrences among them, never the topic", async () => {
     const g = await fetchTopicSubgraph(TOPIC, { sinceHours: 7 * 24 });
-    expect(g.nodes.map((n) => n.label).sort()).toEqual(["Rust", "WebAssembly", TOPIC]);
-    expect(g.edges).toHaveLength(3); // 2 MENTIONS + Rust–WebAssembly
+    expect(g.nodes.map((n) => n.label)).toEqual(["Rust", "WebAssembly"]); // by stories mentioning them
+    expect(g.nodes.map((n) => n.weight)).toEqual([3, 2]);
+    expect(g.edges).toHaveLength(1); // Rust–WebAssembly
+    expect(g.alsoMentioned).toEqual([]);
   });
 
   it("respects the time window", async () => {
     const g = await fetchTopicSubgraph(TOPIC, { sinceHours: 12 });
-    expect(g.nodes).toEqual([]);
+    expect(g).toEqual({ nodes: [], edges: [], alsoMentioned: [] });
   });
 });

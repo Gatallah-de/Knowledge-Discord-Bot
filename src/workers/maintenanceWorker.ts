@@ -1,7 +1,7 @@
 // src/workers/maintenanceWorker.ts: periodic upkeep, driven by job schedulers.
 import { env } from "../config/env.js";
 import { rescoreRecent } from "../core/scoring.js";
-import { GRAPH_WINDOW_DAYS } from "../core/graph.js";
+import { GRAPH_WINDOW_DAYS, deleteOrphanEntityNodes, relinkItems } from "../core/graph.js";
 import { pool } from "../db/pg.js";
 import { enqueueEnrich, enqueueGraph, enqueueIngest } from "../queue/enqueue.js";
 import { followedTopics } from "../core/subscriptions.js";
@@ -19,6 +19,8 @@ export const PREFETCH_SCHEDULER_ID = "maintenance:prefetch";
 const BACKFILL_BATCH = 200;
 /** Re-judging needs no Claude call (it reads stored analyses), so a run can do many. */
 const REJUDGE_BATCH = 2000;
+/** Relinking reads stored entities only. */
+const RELINK_BATCH = 2000;
 
 /**
  * Rescore recent stories, then queue graph rebuilds for topics seen within the graph
@@ -39,6 +41,9 @@ export async function runMaintenance(
   );
   for (const r of stale.rows) await scoreItemTopics(r.item_id);
   const rejudged = stale.rows.length;
+  // Items linked to entity nodes by an older rule, or under a name that has become an alias:
+  // link them again from their stored entities (no Claude call), before the rebuilds below.
+  const relinked = await relinkItems(RELINK_BATCH);
   const { rows } = await pool.query<{ topic: string }>(
     "SELECT DISTINCT topic FROM item_topics WHERE last_seen_at >= now() - ($1 || ' days')::interval",
     [String(GRAPH_WINDOW_DAYS)],
@@ -53,8 +58,10 @@ export async function runMaintenance(
   for (const r of missing.rows) await enqueueEnrich(r.id);
   const backfilled = missing.rows.length;
   const snapshotsDeleted = await deleteOldSnapshots();
+  // Nodes left behind by relinking go once the graph rebuilds have dropped their edges (a later run).
+  const orphanNodes = await deleteOrphanEntityNodes();
   log.info(
-    { task: job.task, rescored, rejudged, graphs: rows.length, backfilled, snapshotsDeleted, ms: Date.now() - started },
+    { task: job.task, rescored, rejudged, relinked, graphs: rows.length, backfilled, snapshotsDeleted, orphanNodes, ms: Date.now() - started },
     "maintenance:done",
   );
   return { task: job.task, rescored, rejudged, graphs: rows.length, backfilled };

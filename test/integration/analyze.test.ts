@@ -50,7 +50,7 @@ describe("analyzeContent", () => {
     expect(r.status).toBe("analyzed");
     if (r.status === "skipped") return;
     expect(r.analysis.summary.length).toBeGreaterThan(20);
-    expect(r.analysis.entities).toContainEqual({ text: "WebAssembly", type: "TECH" });
+    expect(r.analysis.entities).toContainEqual(expect.objectContaining({ text: "WebAssembly", type: "TECH" }));
     expect(r.analysis.technologies).toContain("webassembly");
   });
 

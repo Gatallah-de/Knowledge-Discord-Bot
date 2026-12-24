@@ -26,7 +26,8 @@ local sentence embeddings (**transformers.js**), and **graphology** + **node-can
 ![Entity graph for "react" over 7 days, rendered by /graph](docs/img/graph-react.png)
 
 *`/graph topic:react format:image window:7d` on live data (December 2026): entities Claude found in a week of
-React stories, sized by how many stories mention them, colored by community.*
+React stories (never React itself), sized by how many stories mention them, colored by community; entities
+with no link to another are listed under the image instead.*
 
 ## Commands
 
@@ -35,7 +36,7 @@ React stories, sized by how many stories mention them, colored by community.*
 | `/digest topic [window] [sources] [type]` | The topic's top stories (from its type's sources unless `sources` is given): articles about the same thing are grouped across sources, each story gets one summary; Prev/Next/Refresh buttons |
 | `/ask question [topic]` | Answers from the stored stories only, citing them as [1], [2]…; says so when they don't cover the question |
 | `/follow add|remove|list` | A channel gets a topic's digest every day at an hour (UTC); `add` takes `type` too. Defaults to members with Manage Channels; adjustable in Server Settings → Integrations |
-| `/graph topic [max] [format] [window]` | Entity co-occurrence graph as text, or as a PNG (ForceAtlas2 layout, Louvain communities) |
+| `/graph topic [max] [format] [window]` | Entity co-occurrence graph as text, or as a PNG (ForceAtlas2 layout, Louvain communities): linked entities drawn and labelled, the rest listed as "Also mentioned" |
 | `/entities topic [limit]` | Debug: recent items with extracted entities; full rows attached as JSON |
 | `/inspect id` | Debug: one stored item, including canonical URL, duplicate link and score |
 | `/sources` | Lists registered and enabled sources, and which are queried per topic type |
@@ -144,6 +145,14 @@ flowchart LR
 - **Graph** (`src/core/graph.ts`, `src/graph/renderImage.ts`): derived from `item_entities`. A build recomputes a
   topic's `MENTIONS` and `CO_OCCURS` weights (number of stories, last 30 days) in SQL, so rebuilding is idempotent.
   Rendered to PNG by `/graph`.
+- **Entity names** (`src/core/entityNames.ts`, migration 0020): one node per entity. Names compare case-insensitively
+  whatever their type ("Germany" = "germany"), and aliases merge into one name (AfD = Alternative for Germany,
+  DW = Deutsche Welle) through `entity_aliases`: seeded in code, and filled with the aliases Claude returns for each
+  entity. A name that becomes an alias gets its items linked again by maintenance, from their stored entities. The
+  item's publisher (its author or publisher field, feed name and site, under any of their names) and news outlets and
+  agencies (Reuters, Anadolu Ajansı, tagesschau…) are never entities, and the topic and its other names are never a
+  node of its own graph. `/graph` draws only entities linked to another one, each labelled, and lists the rest as
+  "Also mentioned".
 - **Schema** (`src/db/migrations`): numbered SQL migrations, applied at startup (or with `npm run migrate`), recorded
   with checksums in `schema_migrations`, serialized with an advisory lock.
 - **Config** (`src/config/env.ts`): every variable validated with zod at startup; all problems reported at once.

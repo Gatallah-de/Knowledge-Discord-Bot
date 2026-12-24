@@ -12,6 +12,7 @@ import { pool } from "../db/pg.js";
 import { hashId } from "../util/hashing.js";
 import { normalizeTopic } from "./topicMatch.js";
 import type { Entity } from "./entities.js";
+import { canonicalEntities, entityKey, loadAliases, resolveKey, type NamedEntity, type PublisherInfo } from "./entityNames.js";
 
 export const RELATIONS = ["MENTIONS", "CO_OCCURS"] as const;
 export type Relation = (typeof RELATIONS)[number];
@@ -26,13 +27,16 @@ export function topicNodeId(topic: string): string {
   return hashId(["topic", normalizeTopic(topic)]);
 }
 
-export function entityNodeId(e: Entity): string {
-  return hashId(["entity", entityType(e).toLowerCase(), e.text.trim().toLowerCase()]);
+/**
+ * An entity's node: one per name, compared case-insensitively and whatever its type, so
+ * "Germany" (PLACE) and "germany" (TERM) are one node. Takes an entity, or a key from entityKey.
+ */
+export function entityNodeId(e: Entity | string): string {
+  return hashId(["entity", typeof e === "string" ? e : entityKey(e.text)]);
 }
 
-function entityType(e: Entity): string {
-  return (String(e.type ?? "").trim() || "TERM").toUpperCase();
-}
+/** Bump when the way items are linked to entity nodes changes: maintenance relinks them. */
+export const ENTITY_LINK_VERSION = "link-v1";
 
 async function inTransaction<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const c = await pool.connect();
@@ -49,20 +53,28 @@ async function inTransaction<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
   }
 }
 
-/** Replace the set of entities an item mentions. */
-export async function setItemEntities(itemId: string, entities: Entity[]): Promise<void> {
-  const byId = new Map<string, Entity>();
-  for (const e of entities) if (e.text.trim()) byId.set(entityNodeId(e), e);
+const entityType = (type: string | undefined) => (String(type ?? "").trim() || "TERM").toUpperCase();
+
+/**
+ * Replace the set of entities an item mentions: under their canonical names (aliases merged,
+ * case ignored), without the item's publisher and news outlets (src/core/entityNames.ts).
+ */
+export async function setItemEntities(itemId: string, entities: NamedEntity[], publisher: PublisherInfo | null = null): Promise<void> {
+  const byId = new Map<string, { label: string; type: string }>();
+  for (const e of await canonicalEntities(entities, publisher)) byId.set(entityNodeId(e.key), { label: e.label, type: entityType(e.type) });
   // Sorted ids: concurrent enrichments lock node rows in the same order.
   const ids = [...byId.keys()].sort();
 
   await inTransaction(async (c) => {
     if (ids.length) {
+      // A node first seen in lower case ("germany", from the keyword extractor) takes the cased
+      // label when one comes along ("Germany").
       await c.query(
         `INSERT INTO nodes (id, label, type)
          SELECT * FROM unnest($1::text[], $2::text[], $3::text[])
-         ON CONFLICT (id) DO NOTHING`,
-        [ids, ids.map((id) => byId.get(id)!.text.trim()), ids.map((id) => entityType(byId.get(id)!))],
+         ON CONFLICT (id) DO UPDATE SET label = EXCLUDED.label
+         WHERE nodes.label = lower(nodes.label) AND EXCLUDED.label <> lower(EXCLUDED.label)`,
+        [ids, ids.map((id) => byId.get(id)!.label), ids.map((id) => byId.get(id)!.type)],
       );
     }
     await c.query("DELETE FROM item_entities WHERE item_id = $1 AND NOT (entity_id = ANY($2))", [itemId, ids]);
@@ -73,7 +85,58 @@ export async function setItemEntities(itemId: string, entities: Entity[]): Promi
         [itemId, ids],
       );
     }
+    await c.query("UPDATE items SET entities_linked_with = $2 WHERE id = $1", [itemId, ENTITY_LINK_VERSION]);
   });
+}
+
+type LinkRow = PublisherInfo & { id: string; entities: NamedEntity[] | null };
+
+/**
+ * Link items again from their stored entities when they were linked by an older rule, or
+ * under a name that has since become an alias (markForRelink). No Claude call. Returns how many.
+ */
+export async function relinkItems(limit = 500): Promise<number> {
+  const { rows } = await pool.query<LinkRow>(
+    `SELECT id, source, author, url, raw, entities FROM items
+     WHERE analysis_source IS NOT NULL AND entities_linked_with IS DISTINCT FROM $1
+     ORDER BY created_at DESC LIMIT $2`,
+    [ENTITY_LINK_VERSION, limit],
+  );
+  for (const r of rows) {
+    const entities = Array.isArray(r.entities) ? r.entities.filter((e) => e && typeof e.text === "string") : [];
+    await setItemEntities(r.id, entities, r);
+  }
+  return rows.length;
+}
+
+/** Items linked to these names (keys) are linked again: the names have become aliases. */
+export async function markForRelink(keys: string[]): Promise<number> {
+  if (!keys.length) return 0;
+  const r = await pool.query(
+    `UPDATE items SET entities_linked_with = NULL
+     WHERE id IN (SELECT item_id FROM item_entities WHERE entity_id = ANY($1))`,
+    [keys.map((k) => entityNodeId(k))],
+  );
+  return r.rowCount ?? 0;
+}
+
+/** Entity nodes that no item mentions and no edge uses any more (after relinking). */
+export async function deleteOrphanEntityNodes(): Promise<number> {
+  const r = await pool.query(
+    `DELETE FROM nodes n WHERE n.type <> 'TOPIC'
+       AND NOT EXISTS (SELECT 1 FROM item_entities ie WHERE ie.entity_id = n.id)
+       AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.src = n.id OR e.dst = n.id)`,
+  );
+  return r.rowCount ?? 0;
+}
+
+/** The entity nodes that stand for the topic itself: its name and other names, and their aliases. */
+export async function topicEntityIds(topic: string): Promise<string[]> {
+  const t = normalizeTopic(topic);
+  const { rows } = await pool.query<{ aliases: string[] }>("SELECT aliases FROM topic_types WHERE topic = $1", [t]);
+  const keys = [t, ...(rows[0]?.aliases ?? [])].map(entityKey).filter(Boolean);
+  const aliases = await loadAliases(keys);
+  return [...new Set(keys.flatMap((k) => [k, resolveKey(k, aliases)]))].map((k) => entityNodeId(k));
 }
 
 export type GraphBuildResult = { topic: string; stories: number; mentions: number; coOccurs: number; removed: number };
@@ -90,6 +153,9 @@ export async function buildTopicGraph(
   const tid = topicNodeId(topic);
   const since = new Date(now.getTime() - days * 86_400_000).toISOString();
 
+  // The topic is the graph itself, never one of its nodes ("germany" isn't drawn in its own graph).
+  const excluded = await topicEntityIds(topic);
+
   return inTransaction(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock($1)", [GRAPH_LOCK]);
     await c.query(
@@ -105,9 +171,9 @@ export async function buildTopicGraph(
        FROM item_topics t
        JOIN items i ON i.id = t.item_id AND i.duplicate_of IS NULL AND i.published_at >= $2
        JOIN item_entities ie ON ie.item_id = i.id
-       WHERE t.topic = $1 AND t.relevant IS NOT FALSE
+       WHERE t.topic = $1 AND t.relevant IS NOT FALSE AND NOT (ie.entity_id = ANY($3))
        GROUP BY ie.entity_id`,
-      [topic, since],
+      [topic, since, excluded],
     );
     const stories = await c.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM item_topics t
@@ -185,48 +251,58 @@ export async function buildTopicGraph(
   });
 }
 
+/** weight: how many of the topic's stories mention the entity. */
 export type GNode = { id: string; label: string; weight: number };
 export type GEdge = { src: string; dst: string; weight: number };
+export type Subgraph = { nodes: GNode[]; edges: GEdge[]; alsoMentioned: GNode[] };
 
 /**
- * A topic's neighbourhood for display: the topic, its most-mentioned entities seen within
- * `sinceHours`, and the edges among them.
+ * What gets drawn: the nodes with at least one edge among them, most-mentioned first; the
+ * others (mentioned, but never alongside another drawn entity) are "also mentioned".
+ */
+export function connectedPart(nodes: GNode[], edges: GEdge[]): Subgraph {
+  const ids = new Set(nodes.map((n) => n.id));
+  const kept = edges.filter((e) => e.src !== e.dst && ids.has(e.src) && ids.has(e.dst));
+  const linked = new Set(kept.flatMap((e) => [e.src, e.dst]));
+  const order = (a: GNode, b: GNode) => b.weight - a.weight || a.label.localeCompare(b.label);
+  return {
+    nodes: nodes.filter((n) => linked.has(n.id)).sort(order),
+    edges: kept,
+    alsoMentioned: nodes.filter((n) => !linked.has(n.id)).sort(order),
+  };
+}
+
+/**
+ * A topic's neighbourhood for display: its most-mentioned entities seen within `sinceHours`
+ * (never the topic itself) and the co-occurrences among them, split by connectedPart.
  */
 export async function fetchTopicSubgraph(
   topic: string,
   { maxNodes = 50, sinceHours = 24, now = new Date() }: { maxNodes?: number; sinceHours?: number; now?: Date } = {},
-): Promise<{ nodes: GNode[]; edges: GEdge[] }> {
+): Promise<Subgraph> {
   const tid = topicNodeId(topic);
   const since = new Date(now.getTime() - sinceHours * 3_600_000).toISOString();
   const cap = Math.max(10, Math.min(200, maxNodes));
+  const excluded = await topicEntityIds(topic);
 
   const { rows: nodeRows } = await pool.query<{ id: string; label: string; weight: number }>(
-    `(SELECT n.id, n.label, 0::float8 AS weight FROM nodes n WHERE n.id = $1)
-     UNION ALL
-     (SELECT n.id, n.label, e.weight
-      FROM edges e JOIN nodes n ON n.id = e.dst
-      WHERE e.src = $1 AND e.relation = 'MENTIONS' AND e.last_seen >= $2
-      ORDER BY e.weight DESC, n.label
-      LIMIT $3)`,
-    [tid, since, cap - 1],
+    `SELECT n.id, n.label, e.weight
+     FROM edges e JOIN nodes n ON n.id = e.dst
+     WHERE e.src = $1 AND e.relation = 'MENTIONS' AND e.last_seen >= $2 AND NOT (n.id = ANY($4))
+     ORDER BY e.weight DESC, n.label
+     LIMIT $3`,
+    [tid, since, cap, excluded],
   );
-  if (nodeRows.length <= 1) return { nodes: [], edges: [] };
+  if (!nodeRows.length) return { nodes: [], edges: [], alsoMentioned: [] };
 
   const ids = nodeRows.map((r) => r.id);
   const { rows: edgeRows } = await pool.query<{ src: string; dst: string; weight: number }>(
     `SELECT src, dst, weight FROM edges
-     WHERE src = ANY($1) AND dst = ANY($1) AND last_seen >= $2
-       AND (relation = 'CO_OCCURS' OR (relation = 'MENTIONS' AND src = $3))`,
-    [ids, since, tid],
+     WHERE relation = 'CO_OCCURS' AND src = ANY($1) AND dst = ANY($1) AND last_seen >= $2`,
+    [ids, since],
   );
-
-  const degree = new Map<string, number>();
-  for (const e of edgeRows) {
-    degree.set(e.src, (degree.get(e.src) ?? 0) + 1);
-    degree.set(e.dst, (degree.get(e.dst) ?? 0) + 1);
-  }
-  return {
-    nodes: nodeRows.map((r) => ({ id: r.id, label: r.label, weight: degree.get(r.id) ?? 0 })),
-    edges: edgeRows.map((e) => ({ src: e.src, dst: e.dst, weight: Number(e.weight) })),
-  };
+  return connectedPart(
+    nodeRows.map((r) => ({ id: r.id, label: r.label, weight: Number(r.weight) })),
+    edgeRows.map((e) => ({ src: e.src, dst: e.dst, weight: Number(e.weight) })),
+  );
 }

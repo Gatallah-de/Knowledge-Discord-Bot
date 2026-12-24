@@ -15,12 +15,8 @@ export type RenderOpts = {
   nodeMaxRadius?: number;
   edgeMinOpacity?: number;
   edgeMaxOpacity?: number;
-  labelTopK?: number;
   maxLabelLen?: number;
-  keepIsolatedTopK?: number;   // keep this many isolated nodes by weight
   minLabelGap?: number;        // px between label bboxes
-  edgeWeightMin?: number;      // drop edges below this weight when drawing
-  perCommunityLabelK?: number; // top labels per community (overrides labelTopK if set)
 };
 
 const dflt: Required<RenderOpts> = {
@@ -29,14 +25,10 @@ const dflt: Required<RenderOpts> = {
   padding: 56,
   nodeMinRadius: 5,
   nodeMaxRadius: 20,
-  edgeMinOpacity: 0.10,
-  edgeMaxOpacity: 0.30,
-  labelTopK: 16,
+  edgeMinOpacity: 0.25,
+  edgeMaxOpacity: 0.6,
   maxLabelLen: 28,
-  keepIsolatedTopK: 4,
-  minLabelGap: 12,
-  edgeWeightMin: 2,            // slightly stricter default
-  perCommunityLabelK: 6,
+  minLabelGap: 6,
 };
 
 const PALETTE = [
@@ -82,18 +74,8 @@ export async function renderGraphPNG(
     }
   }
 
-  // 2) Prune isolated nodes except top-K by weight
-  const isolated = g.filterNodes((n) => g.degree(n) === 0);
-  if (isolated.length > 0) {
-    const keep = isolated
-      .map((n) => ({ n, w: Number(g.getNodeAttribute(n, "weight") ?? 1) }))
-      .sort((a, b) => b.w - a.w)
-      .slice(0, Math.max(0, O.keepIsolatedTopK))
-      .map((x) => x.n);
-    for (const n of isolated) {
-      if (!keep.includes(n)) g.dropNode(n);
-    }
-  }
+  // 2) Only nodes with an edge are drawn (the caller lists the others as "also mentioned").
+  g.filterNodes((n) => g.degree(n) === 0).forEach((n) => g.dropNode(n));
 
   // Empty fallback
   if (g.order === 0) {
@@ -201,7 +183,6 @@ export async function renderGraphPNG(
   ctx.lineWidth = 1;
   g.forEachEdge((_id, attrs: any, src: string, dst: string) => {
     const w = Number(attrs.weight ?? 1);
-    if (w < (O.edgeWeightMin ?? 1)) return;
 
     const sx = scale(Number(g.getNodeAttribute(src, "x") ?? 0), minX, maxX, P, W - P);
     const sy = scale(Number(g.getNodeAttribute(src, "y") ?? 0), minY, maxY, P, H - P);
@@ -215,7 +196,7 @@ export async function renderGraphPNG(
     const gC = parseInt(color.slice(3, 5), 16);
     const b = parseInt(color.slice(5, 7), 16);
 
-    ctx.strokeStyle = `rgba(${r},${gC},${b},${(a * 0.7).toFixed(3)})`;
+    ctx.strokeStyle = `rgba(${r},${gC},${b},${a.toFixed(3)})`;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
     ctx.lineTo(dx, dy);
@@ -253,59 +234,50 @@ export async function renderGraphPNG(
     ctx.globalAlpha = 1;
   });
 
-  // 11) Labels: top per community, avoid overlap, adaptive size
-  type Cand = { id: string; label: string; w: number; x: number; y: number; community: number };
-  const candidates: Cand[] = g.nodes().map((n: string) => {
-    const w = Number(g.getNodeAttribute(n, "weight") ?? g.degree(n));
-    const label: string = (g.getNodeAttribute(n, "label") as string) ?? n;
-    const x = scale(Number(g.getNodeAttribute(n, "x") ?? 0), minX, maxX, P, W - P);
-    const y = scale(Number(g.getNodeAttribute(n, "y") ?? 0), minY, maxY, P, H - P);
-    const c = Number(g.getNodeAttribute(n, "community") ?? 0);
-    return { id: n, label: ellipsize(label, O.maxLabelLen), w, x, y, community: c };
-  });
-
-  const byC = new Map<number, Cand[]>();
-  for (const c of candidates) {
-    const arr = byC.get(c.community) ?? [];
-    arr.push(c);
-    byC.set(c.community, arr);
-  }
-  const wanted: Cand[] = [];
-  for (const [, arr] of byC.entries()) {
-    arr.sort((a, b) => b.w - a.w);
-    wanted.push(...arr.slice(0, O.perCommunityLabelK));
-  }
-  if (wanted.length > O.labelTopK) wanted.splice(O.labelTopK);
-
-  const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
-  const approxWidth = (s: string) => Math.max(10, s.length * 7); // ~7 px/char
-
-  for (const L of wanted.sort((a, b) => b.w - a.w)) {
+  // 11) Labels: every drawn node gets one. Most-mentioned first; each takes the first spot
+  // around its node (below, above, right, left, diagonals) that doesn't overlap a placed
+  // label, else the spot that overlaps least.
+  type Box = { x1: number; y1: number; x2: number; y2: number };
+  const placed: Box[] = [];
+  const overlap = (a: Box, b: Box) =>
+    Math.max(0, Math.min(a.x2, b.x2 + O.minLabelGap) - Math.max(a.x1, b.x1 - O.minLabelGap)) *
+    Math.max(0, Math.min(a.y2, b.y2 + O.minLabelGap) - Math.max(a.y1, b.y1 - O.minLabelGap));
+  const labelled = g
+    .nodes()
+    .map((n: string) => ({
+      label: ellipsize((g.getNodeAttribute(n, "label") as string) ?? n, O.maxLabelLen),
+      w: Number(g.getNodeAttribute(n, "weight") ?? g.degree(n)),
+      x: scale(Number(g.getNodeAttribute(n, "x") ?? 0), minX, maxX, P, W - P),
+      y: scale(Number(g.getNodeAttribute(n, "y") ?? 0), minY, maxY, P, H - P),
+      community: Number(g.getNodeAttribute(n, "community") ?? 0),
+    }))
+    .sort((a, b) => b.w - a.w);
+  for (const L of labelled) {
     const fontPx = Math.round(scale(L.w, nMin, nMax, 12, 15));
     (ctx as any).font = `${fontPx}px sans-serif`;
-    (ctx as any).textAlign = "center";
     (ctx as any).textBaseline = "top";
-
-    const wpx = approxWidth(L.label);
-    const x = L.x;
-    const y = L.y + 10;
-    const box = { x1: x - wpx / 2, y1: y, x2: x + wpx / 2, y2: y + fontPx + 3 };
-
-    const overlaps = placed.some((b) => !(
-      box.x2 < b.x1 - O.minLabelGap ||
-      box.x1 > b.x2 + O.minLabelGap ||
-      box.y2 < b.y1 - O.minLabelGap ||
-      box.y1 > b.y2 + O.minLabelGap
-    ));
-    if (overlaps) continue;
+    const wpx = Math.max(10, (ctx as any).measureText(L.label).width as number);
+    const h = fontPx + 3;
+    const gap = O.nodeMaxRadius / 2 + 4;
+    const spots: Box[] = [
+      [L.x - wpx / 2, L.y + gap], [L.x - wpx / 2, L.y - gap - h], [L.x + gap, L.y - h / 2], [L.x - gap - wpx, L.y - h / 2],
+      [L.x + gap, L.y + gap / 2], [L.x - gap - wpx, L.y + gap / 2], [L.x + gap, L.y - gap / 2 - h], [L.x - gap - wpx, L.y - gap / 2 - h],
+    ].map(([x1, y1]) => {
+      // inside the canvas
+      const x = Math.min(Math.max(x1, 2), W - wpx - 2);
+      const y = Math.min(Math.max(y1, 2), H - h - 2);
+      return { x1: x, y1: y, x2: x + wpx, y2: y + h };
+    });
+    const cost = (b: Box) => placed.reduce((sum, p) => sum + overlap(b, p), 0);
+    const box = spots.find((b) => cost(b) === 0) ?? spots.reduce((best, b) => (cost(b) < cost(best) ? b : best));
 
     const color = PALETTE[L.community % PALETTE.length] ?? "#cbd5e1";
+    (ctx as any).textAlign = "left";
     (ctx as any).lineWidth = 3;
     (ctx as any).strokeStyle = "rgba(15,17,21,0.92)";
-    (ctx as any).strokeText(L.label, x, y);
+    (ctx as any).strokeText(L.label, box.x1, box.y1);
     (ctx as any).fillStyle = color;
-    (ctx as any).fillText(L.label, x, y);
-
+    (ctx as any).fillText(L.label, box.x1, box.y1);
     placed.push(box);
   }
 
