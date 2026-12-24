@@ -25,8 +25,8 @@ const dflt: Required<RenderOpts> = {
   padding: 56,
   nodeMinRadius: 5,
   nodeMaxRadius: 20,
-  edgeMinOpacity: 0.10,
-  edgeMaxOpacity: 0.30,
+  edgeMinOpacity: 0.25,
+  edgeMaxOpacity: 0.6,
   maxLabelLen: 28,
   minLabelGap: 6,
 };
@@ -196,7 +196,7 @@ export async function renderGraphPNG(
     const gC = parseInt(color.slice(3, 5), 16);
     const b = parseInt(color.slice(5, 7), 16);
 
-    ctx.strokeStyle = `rgba(${r},${gC},${b},${(a * 0.7).toFixed(3)})`;
+    ctx.strokeStyle = `rgba(${r},${gC},${b},${a.toFixed(3)})`;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
     ctx.lineTo(dx, dy);
