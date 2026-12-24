@@ -7,10 +7,10 @@ import { pool } from "../db/pg.js";
 import { normalizeTopic } from "./topicMatch.js";
 import type { GEdge, GNode } from "./graph.js";
 
-/** Clusters this small get no name: two entities are a link, not a group. */
+/** Clusters of this many entities are drawn and named; smaller ones only as below. */
 export const MIN_CLUSTER = 3;
-/** Clusters named, at most: the largest ones. */
-export const MAX_NAMED_CLUSTERS = 6;
+/** A pair is drawn (and named) as a cluster when its entities share this many stories. */
+export const MIN_PAIR_STORIES = 2;
 
 export type Cluster = { key: string; members: GNode[] };
 

@@ -10,7 +10,7 @@ import { renderGraphPNG } from "../../graph/renderImage.js";
 import { CATEGORY_COLORS, renderBarsPNG } from "../../graph/renderBars.js";
 import type { GNode } from "../../core/graph.js";
 import { CATEGORIES, CATEGORY_LABELS, categoryOf, topEntities, type StatsWindow } from "../../core/entityStats.js";
-import { topicNetwork, type Network } from "../../core/network.js";
+import { topicNetwork, type Network, type SmallLink } from "../../core/network.js";
 import { sourceLabel } from "../../core/engagement.js";
 import { truncate } from "../digestView.js";
 import { checkRateLimit } from "../rateLimit.js";
@@ -65,21 +65,30 @@ export async function chartReply(topic: string, window: StatsWindow) {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** The entities that are mentioned but never alongside another drawn one, as one line. */
-export function alsoMentionedLine(nodes: GNode[], limit = 25): string {
+/** The most-mentioned entities that aren't drawn, with their story counts, as one line. */
+export function alsoMentionedLine(nodes: GNode[], limit = 10): string {
   if (!nodes.length) return "";
-  const shown = nodes.slice(0, limit).map((n) => n.label);
+  const shown = nodes.slice(0, limit).map((n) => `${n.label} (${n.weight})`);
   const more = nodes.length - shown.length;
   return `Also mentioned: ${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+}
+
+/** The pairs too small to draw (one shared story), as one line. */
+export function smallerLinksLine(links: SmallLink[], limit = 10): string {
+  if (!links.length) return "";
+  const shown = links.slice(0, limit).map((l) => `${l.a}–${l.b}`);
+  const more = links.length - shown.length;
+  return `Smaller links: ${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
 /** The network image, colored by entity type, with the cluster names on it. */
 export async function networkReply(net: Network) {
   const head = net.nodes.length
-    ? `Network for **${net.topic}** (${net.window}): ${net.nodes.length} entities, ${net.edges.length} links, colored by type.`
-    : `No two entities of **${net.topic}** (${net.window}) appear together yet, so there is nothing to draw.`;
+    ? `Network for **${net.topic}** (${net.window}): ${net.nodes.length} entities in ${plural(net.clusters.length, "cluster")}, colored by type.`
+    : `No cluster of **${net.topic}** (${net.window}) is large enough to draw yet.`;
   const clusters = net.clusters.length ? `Clusters: ${net.clusters.map((c) => `**${c.name}**`).join(" · ")}` : "";
-  const content = truncate([head, clusters, alsoMentionedLine(net.alsoMentioned)].filter(Boolean).join("\n"), 2000);
+  const lines = [head, clusters, smallerLinksLine(net.smallerLinks), alsoMentionedLine(net.alsoMentioned)];
+  const content = truncate(lines.filter(Boolean).join("\n"), 2000);
   if (!net.nodes.length) return { content };
   const used = new Set(net.nodes.map((n) => categoryOf(n.type ?? "")));
   const png = await renderGraphPNG(
@@ -119,8 +128,9 @@ export function graphText(net: Network): EmbedBuilder {
     shown++;
   }
   if (shown) parts.push(links + (shown < net.links.length ? `\n_and ${net.links.length - shown} more_` : ""));
-  const also = alsoMentionedLine(net.alsoMentioned);
-  if (also && parts.join("\n\n").length + also.length < 4000) parts.push(also);
+  for (const line of [smallerLinksLine(net.smallerLinks), alsoMentionedLine(net.alsoMentioned)]) {
+    if (line && parts.join("\n\n").length + line.length < 4000) parts.push(line);
+  }
   return new EmbedBuilder()
     .setColor(0x5865f2)
     .setTitle(`Network of ${net.topic} · ${net.window}`)
@@ -152,7 +162,7 @@ export async function execute(i: ChatInputCommandInteraction) {
 
   try {
     const net = await topicNetwork(topic, window, { maxNodes: max });
-    if (!net.nodes.length && !net.alsoMentioned.length) {
+    if (!net.nodes.length && !net.alsoMentioned.length && !net.smallerLinks.length) {
       await reply(`No graph data yet for **${topic}** (${window}). Try \`/digest\` first or widen the window.`);
       return;
     }
