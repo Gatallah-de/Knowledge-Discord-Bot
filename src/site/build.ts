@@ -14,7 +14,7 @@ import { sourceLabel, engagementLabel } from "../core/engagement.js";
 import { CATEGORY_LABELS, changeLabel } from "../core/entityStats.js";
 import { risingEntities, sparkline } from "../core/trends.js";
 import { topicNetwork } from "../core/network.js";
-import { ageLabel, itemTitle, storySummary, SUMMARY_MAX, truncateSentences } from "../bot/digestView.js";
+import { itemTitle, storySummary, SUMMARY_MAX, truncateSentences } from "../bot/digestView.js";
 import { chartReply, networkReply } from "../bot/commands/graph.js";
 import { llmModel, spentThisMonthUsd } from "../llm/client.js";
 import { env } from "../config/env.js";
@@ -23,6 +23,21 @@ import { renderSite, type HowItWorks, type SiteData, type SiteStory, type SiteTo
 
 export const SITE_STORIES = 10;
 const JUDGEMENT_WAIT_MS = 60_000;
+
+/** A fixed time, not "3h ago": the page is read long after it is built. */
+export function siteTime(iso: string | Date | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
+}
+
+/** Engagement worth showing: "12 points", never "0 ♥". */
+export function siteEngagement(label: string | null): string | null {
+  return label && !/^0\D/.test(label) ? label : null;
+}
 
 const fileSafe = (t: string) => normalizeTopic(t).replace(/[^a-z0-9]+/g, "-") || "topic";
 
@@ -39,11 +54,10 @@ async function digest(topic: string): Promise<{ stories: SiteStory[]; articles: 
   const all = await loadStories(topic, undefined, "24h");
   const unchecked = await unjudgedForTopic(topic, all.flatMap((s) => s.members.map((m) => m.id)));
   const stories = all.filter((s) => !unchecked.has(s.lead.id)).slice(0, SITE_STORIES);
-  const now = Date.now();
   const out: SiteStory[] = [];
   for (const s of stories) {
     const summary = await storySummary(topic, s);
-    const meta = [ageLabel(s.lead.published_at, now), engagementLabel(s.lead.source, s.lead.engagement), [...new Set(storySources(s).map(sourceLabel))].join(", ")]
+    const meta = [siteTime(s.lead.published_at), siteEngagement(engagementLabel(s.lead.source, s.lead.engagement)), [...new Set(storySources(s).map(sourceLabel))].join(", ")]
       .filter(Boolean)
       .join(" · ");
     out.push({

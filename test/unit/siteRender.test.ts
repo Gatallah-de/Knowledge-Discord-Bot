@@ -47,3 +47,14 @@ describe("demo site", () => {
     expect(html).toContain("Last built 2026-12-24 06:30 UTC");
   });
 });
+
+describe("site meta", () => {
+  it("shows fixed UTC times and leaves out zero engagement", async () => {
+    const { siteTime, siteEngagement } = await import("../../src/site/build.js");
+    expect(siteTime("2026-12-24T09:05:00Z")).toBe("24 Dec, 09:05 UTC");
+    expect(siteTime(null)).toBeNull();
+    expect(siteEngagement("0 ♥")).toBeNull();
+    expect(siteEngagement("12 points")).toBe("12 points");
+    expect(siteEngagement("105 ♥")).toBe("105 ♥");
+  });
+});
