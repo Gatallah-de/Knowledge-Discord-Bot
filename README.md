@@ -61,33 +61,35 @@ bot-wide daily cap (`ASK_DAILY_LIMIT`, default 100).
 
 ```mermaid
 flowchart LR
-  user([Discord users]) <-->|slash commands, buttons| bot
+  user(["Discord users"]) <-->|"slash commands, buttons"| bot
 
-  subgraph stack [Docker Compose stack: synapse]
-    bot[bot<br/>discord.js + all workers]
-    dash[dashboard<br/>bull-board, 127.0.0.1 only]
-    redis[(Redis<br/>BullMQ queues, schedulers,<br/>rate limits)]
-    pg[(Postgres + pgvector<br/>items, topics, entities, graph,<br/>analyses, embeddings, ledger, follows)]
-    backup[backup<br/>daily pg_dump]
+  subgraph stack ["Docker Compose stack: synapse"]
+    bot["bot<br/>discord.js + all workers"]
+    dash["dashboard<br/>bull-board, 127.0.0.1 only"]
+    redis[("Redis<br/>BullMQ queues, schedulers,<br/>rate limits")]
+    pg[("Postgres + pgvector<br/>items, topics, entities, graph,<br/>analyses, embeddings, ledger, follows")]
+    backup["backup<br/>daily pg_dump"]
   end
 
-  subgraph pipeline [Pipeline: BullMQ workers inside bot]
+  subgraph pipeline ["Pipeline: BullMQ workers inside bot"]
     direction LR
-    ingest[ingest] --> enrich[enrich<br/>dedupe, analyze, embed] --> graph[build_graph]
-    maint[maintenance<br/>rescore; prefetch follows every 3 h] -.-> ingest
-    post[digest_post<br/>followed channels]
+    ingest["ingest"] --> enrich["enrich<br/>dedupe, analyze, embed"] --> graphJob["build_graph"]
+    maint["maintenance<br/>rescore; prefetch follows every 3 h"] -.-> ingest
+    post["digest_post<br/>followed channels"]
   end
 
-  sources[(HN, Google News, GitHub,<br/>Lobsters, DEV, RSS)] --> ingest
-  enrich <-->|cached, capped| claude[[Claude Haiku 5.5]]
-  enrich --- emb[[all-MiniLM-L6-v2<br/>in-process]]
+  sources[("HN, GitHub, Lobsters, DEV,<br/>Google News, RSS feeds")] --> ingest
+  enrich <-->|"cached, capped"| claude[["Claude Haiku 5.5"]]
+  enrich --- emb[["all-MiniLM-L6-v2<br/>in-process"]]
+  site["publish-site.sh<br/>daily, on the host"] -->|"static HTML"| pages[("GitHub Pages<br/>demo site")]
   bot --- pipeline
   pipeline <--> redis
   pipeline <--> pg
   bot <--> pg
-  post -->|REST| user
+  post -->|"REST"| user
   dash --> redis
   backup --> pg
+  site -.->|"builds inside bot"| bot
 ```
 
 - **Sources** (`src/sources`): Hacker News (Algolia search), Google News (RSS search), GitHub (new repos by stars),
@@ -225,6 +227,7 @@ sync). Enabled sources, RSS feeds and scoring weights live in [`src/config/sourc
 | `npm run test:integration` | Integration tests against real Postgres and Redis (Testcontainers; needs Docker) |
 | `npm run eval` | Evaluation report on the labelled set ([docs/EVAL.md](docs/EVAL.md)) |
 | `npm run eval:gate` | The CI gate: fails if entity precision, recall or F1, or relevance precision, recall or accuracy, drops more than 2 points below `src/eval/baseline.json` (`-- --update` stores a new baseline) |
+| `npm run check:mermaid` | Renders every Mermaid diagram in `README.md` and `docs/` with mermaid-cli (via npx) and fails on a parse error; the `diagrams` job in CI |
 
 Tests never call the Claude API: `ANTHROPIC_API_KEY` is blanked in the test config, and Claude's responses are replayed
 from `test/fixtures/llm`, recorded once with `scripts/recordLlm.ts` (bodies only, no headers or key).
