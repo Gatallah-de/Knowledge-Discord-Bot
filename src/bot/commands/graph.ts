@@ -1,32 +1,35 @@
-// src/bot/commands/graph.ts
+// src/bot/commands/graph.ts: a topic's entities. By default a chart of the top 10 (with the
+// change against the window before); format:network draws how they connect; format:text lists it.
 import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
 import { renderGraphPNG } from "../../graph/renderImage.js";
+import { renderBarsPNG } from "../../graph/renderBars.js";
 import { fetchTopicSubgraph, type GNode, type Subgraph } from "../../core/graph.js";
+import { WINDOW_HOURS, topEntities, type StatsWindow } from "../../core/entityStats.js";
 import type { WindowOpt } from "../../config/env.js";
 import { checkRateLimit } from "../rateLimit.js";
 
 export const data = new SlashCommandBuilder()
   .setName("graph")
-  .setDescription("Show the co-occurrence graph for a topic")
+  .setDescription("A topic's top entities as a chart, or how they connect")
   .addStringOption(o =>
     o.setName("topic").setDescription("Topic (e.g., react, kubernetes)").setRequired(true),
   )
   .addIntegerOption(o =>
-    o.setName("max").setDescription("Max nodes (default 50)").setMinValue(10).setMaxValue(200),
+    o.setName("max").setDescription("Max nodes in the network (default 50)").setMinValue(10).setMaxValue(200),
   )
   .addStringOption(o =>
     o
       .setName("format")
-      .setDescription("Output format")
-      .addChoices({ name: "text", value: "text" }, { name: "image", value: "image" }),
+      .setDescription("chart: top 10 entities (default); network: co-occurrence graph; text: the network as text")
+      .addChoices({ name: "chart", value: "chart" }, { name: "network", value: "network" }, { name: "text", value: "text" }),
   )
   .addStringOption(o =>
     o
       .setName("window")
-      .setDescription("24h | 7d | 30d (filters edges by last_seen)")
+      .setDescription("24h | 7d (default) | 30d; the chart compares it with the window before")
       .addChoices(
         { name: "24h", value: "24h" },
         { name: "7d", value: "7d" },
@@ -34,26 +37,49 @@ export const data = new SlashCommandBuilder()
       ),
   );
 
-const WINDOW_HOURS: Record<WindowOpt, number> = { "24h": 24, "7d": 7 * 24, "30d": 30 * 24 };
-
 /** choose the right responder depending on whether we've already deferred/replied */
 function responder(i: ChatInputCommandInteraction) {
   return i.deferred || i.replied ? i.editReply.bind(i) : i.reply.bind(i);
 }
 
+const safeName = (topic: string) => topic.replace(/[^\w-]+/g, "_");
+
+/** The default view: the top 10 entities in the window, against the window before it. */
+export async function chartReply(topic: string, window: StatsWindow) {
+  const rows = await topEntities(topic, window, 10);
+  if (!rows.length) return { content: `No entities yet for **${topic}** (${window}). Try \`/digest\` first or widen the window.` };
+  const png = renderBarsPNG(rows, {
+    title: `Top entities: ${topic} · ${window}`,
+    subtitle: `Stories mentioning each entity in the last ${window}; ↑/↓ against the ${window} before`,
+  });
+  return {
+    content: `Top ${rows.length} entities for **${topic}** (${window}), by stories mentioning them. \`format:network\` shows how they connect.`,
+    files: [{ attachment: png, name: `top-${safeName(topic)}.png` }],
+  };
+}
+
 export async function execute(i: ChatInputCommandInteraction) {
   const topic = i.options.getString("topic", true).trim();
   const max = i.options.getInteger("max") ?? 50;
-  const format = (i.options.getString("format") ?? "text") as "text" | "image";
-  const window = (i.options.getString("window") as WindowOpt | null) ?? "24h";
+  const format = (i.options.getString("format") ?? "chart") as "chart" | "network" | "text";
+  const window = (i.options.getString("window") as WindowOpt | null) ?? "7d";
   if (!(await checkRateLimit(i, "graph"))) return;
 
-  // Defer ASAP for heavier image path to avoid "Unknown interaction"
-  if (format === "image" && !i.deferred && !i.replied) {
+  // Defer ASAP for the image paths to avoid "Unknown interaction"
+  if (format !== "text" && !i.deferred && !i.replied) {
     try { await i.deferReply(); } catch { return; }
   }
 
   const reply = responder(i);
+
+  if (format === "chart") {
+    try {
+      await reply(await chartReply(topic, window));
+    } catch (err: any) {
+      await reply(`⚠️ Failed to render the chart.\n\`\`\`${err?.message ?? String(err)}\`\`\``).catch(() => {});
+    }
+    return;
+  }
 
   let graph: Subgraph;
   try {
@@ -67,10 +93,10 @@ export async function execute(i: ChatInputCommandInteraction) {
     return;
   }
 
-  if (format === "image") {
+  if (format === "network") {
     try {
       const head = graph.nodes.length
-        ? `Co-occurrence graph for **${topic}** (${window}): ${graph.nodes.length} entities, ${graph.edges.length} links`
+        ? `Co-occurrence network for **${topic}** (${window}): ${graph.nodes.length} entities, ${graph.edges.length} links`
         : `No two entities of **${topic}** (${window}) appear together yet, so there is nothing to draw.`;
       const content = [head, alsoMentionedLine(graph.alsoMentioned)].filter(Boolean).join("\n");
       if (!graph.nodes.length) {
@@ -78,7 +104,7 @@ export async function execute(i: ChatInputCommandInteraction) {
         return;
       }
       const png = await renderGraphPNG(graph.nodes, graph.edges, { width: 1280, height: 720, padding: 48, nodeMinRadius: 3, nodeMaxRadius: 16 });
-      await reply({ content, files: [{ attachment: png, name: `graph-${topic}.png` }] });
+      await reply({ content, files: [{ attachment: png, name: `graph-${safeName(topic)}.png` }] });
     } catch (err: any) {
       await reply(`⚠️ Failed to render graph image.\n\`\`\`${err?.message ?? String(err)}\`\`\``).catch(() => {});
     }
@@ -109,7 +135,7 @@ export function graphText(topic: string, window: string, g: Subgraph): string {
     `**Graph (text) for \`${topic}\`**, window ${window}`,
     lines.join("\n") || "_no two entities appear together yet_",
     alsoMentionedLine(g.alsoMentioned),
-    `\nTry \`/graph topic:${topic} format:image\` for a PNG render.`,
+    `\nTry \`/graph topic:${topic} format:network\` for the network as an image.`,
   ]
     .filter(Boolean)
     .join("\n")
