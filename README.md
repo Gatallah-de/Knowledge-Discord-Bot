@@ -217,6 +217,7 @@ sync). Enabled sources, RSS feeds and scoring weights live in [`src/config/sourc
 | `npm test` | Unit and contract tests (Vitest, no network) |
 | `npm run test:integration` | Integration tests against real Postgres and Redis (Testcontainers; needs Docker) |
 | `npm run eval` | Evaluation report on the labelled set ([docs/EVAL.md](docs/EVAL.md)) |
+| `npm run eval:gate` | The CI gate: fails if entity precision, recall or F1, or relevance precision, recall or accuracy, drops more than 2 points below `src/eval/baseline.json` (`-- --update` stores a new baseline) |
 
 Tests never call the Claude API: `ANTHROPIC_API_KEY` is blanked in the test config, and Claude's responses are replayed
 from `test/fixtures/llm`, recorded once with `scripts/recordLlm.ts` (bodies only, no headers or key).

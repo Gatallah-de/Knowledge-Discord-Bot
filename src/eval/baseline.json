@@ -1,0 +1,12 @@
+{
+  "items": 61,
+  "scores": {
+    "entityPrecision": 87.3,
+    "entityRecall": 89,
+    "entityF1": 88.1,
+    "relevancePrecision": 100,
+    "relevanceRecall": 95.1,
+    "relevanceAccuracy": 96.7
+  },
+  "updated": "2026-12-24"
+}
