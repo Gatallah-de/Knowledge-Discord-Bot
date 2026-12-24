@@ -163,16 +163,6 @@ export function digestCustomId(kind: "page" | "refresh", snapshot: string, page:
   return ["digest", kind, snapshot, String(page)].join(":") + suffix;
 }
 
-/** 👍/👎 on the story at storyIndex (0-based, across pages) of a snapshot. */
-export function voteCustomId(snapshot: string, storyIndex: number, vote: "up" | "down"): string {
-  return ["vote", snapshot, String(storyIndex), vote].join(":");
-}
-
-export function parseVoteCustomId(id: string): { snapshot: string; storyIndex: number; vote: 1 | -1 } | null {
-  const m = /^vote:([\w-]{12}):(\d{1,4}):(up|down)$/.exec(id);
-  return m ? { snapshot: m[1], storyIndex: Number(m[2]), vote: m[3] === "up" ? 1 : -1 } : null;
-}
-
 export type DigestButton =
   | { kind: string; snapshot: string; page: number }
   /** A button on a message posted before snapshots: topic, sources and window in the id. */
@@ -302,21 +292,6 @@ async function renderDigest(snap: Snapshot, stories: Story[], requestedPage: num
           .setDisabled(page >= pages - 1),
       ),
     );
-    // One 👍 and one 👎 per story shown, numbered like the stories (Discord: 5 buttons a row).
-    for (const [vote, emoji] of [["up", "👍"], ["down", "👎"]] as const) {
-      if (!shown.length) break;
-      components.push(
-        new ActionRowBuilder<ButtonBuilder>().addComponents(
-          shownIdx.map((i) =>
-            new ButtonBuilder()
-              .setCustomId(voteCustomId(snap.id, i, vote))
-              .setStyle(ButtonStyle.Secondary)
-              .setEmoji(emoji)
-              .setLabel(String(i + 1)),
-          ),
-        ),
-      );
-    }
   }
   return { embed, components, stories: stories.length, snapshot: snap.id };
 }

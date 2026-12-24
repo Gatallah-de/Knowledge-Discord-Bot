@@ -32,14 +32,14 @@ React stories, sized by how many stories mention them, colored by community.*
 
 | Command | What it does |
 |---|---|
-| `/digest topic [window] [sources] [type]` | The topic's top stories (from its type's sources unless `sources` is given): articles about the same thing are grouped across sources, each story gets one summary; Prev/Next/Refresh buttons, and 👍/👎 per story |
+| `/digest topic [window] [sources] [type]` | The topic's top stories (from its type's sources unless `sources` is given): articles about the same thing are grouped across sources, each story gets one summary; Prev/Next/Refresh buttons |
 | `/ask question [topic]` | Answers from the stored stories only, citing them as [1], [2]…; says so when they don't cover the question |
 | `/follow add|remove|list` | A channel gets a topic's digest every day at an hour (UTC); `add` takes `type` too. Defaults to members with Manage Channels; adjustable in Server Settings → Integrations |
 | `/graph topic [max] [format] [window]` | Entity co-occurrence graph as text, or as a PNG (ForceAtlas2 layout, Louvain communities) |
 | `/entities topic [limit]` | Debug: recent items with extracted entities; full rows attached as JSON |
 | `/inspect id` | Debug: one stored item, including canonical URL, duplicate link and score |
 | `/sources` | Lists registered and enabled sources, and which are queried per topic type |
-| `/status` | Queues, collected stories, this month's Claude spend against the cap, the share of 👍 votes (Manage Channels by default) |
+| `/status` | Queues, collected stories, this month's Claude spend against the cap (Manage Channels by default) |
 
 Commands are registered on every startup: to `DEV_GUILD_ID` if set (instant), otherwise globally (can take up to an hour).
 `/digest`, `/graph`, `/ask` and `/follow` allow `RATE_LIMIT_PER_MINUTE` uses per user each (default 4), and `/ask` has a
@@ -129,10 +129,9 @@ flowchart LR
   with numbered citations.
 - **/follow** (`src/core/subscriptions.ts`): each subscription drives a daily job scheduler that posts the digest to
   its channel through the bot's REST API; startup reconciles schedulers with the table.
-- **Votes** (`src/core/votes.ts`, migration 0017): 👍/👎 buttons under each digest story, numbered like the stories.
-  One vote per user per story (its lead item) and topic; pressing the other button changes it, and the user gets an
-  ephemeral note, so the shared message stays as it is. `/status` shows the share of 👍 over 30 days, and
-  `node dist/cli/exportVotes.js` exports voted stories as labelled evaluation items (see [docs/EVAL.md](docs/EVAL.md)).
+- **Votes (removed):** digests used to carry 👍/👎 buttons per story. Its table, `story_votes` (migration 0017), is
+  kept with the votes cast so far but nothing reads or writes it. Pressing a vote button on an older message gets a
+  short note that voting was removed; Prev, Next or Refresh redraws the digest without them.
 - **Prefetch** (`src/workers/maintenanceWorker.ts`, `src/core/topicFetches.ts`): every `PREFETCH_EVERY_HOURS`
   (default 3, on the hour: 00:00, 03:00, … UTC; must divide 24) each followed topic is fetched with its type's sources, and new items are
   analyzed and judged right away. A fetch with all of a type's sources is recorded in `topic_fetches`; `/digest` on

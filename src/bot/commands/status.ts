@@ -51,14 +51,6 @@ export function renderStatus(s: Status, opts: { llm: boolean; uptimeSec: number;
           : "not configured (heuristics only)",
         inline: true,
       },
-      {
-        name: "Story votes (30 days)",
-        value:
-          s.votes.up + s.votes.down
-            ? `${Math.round((s.votes.up / (s.votes.up + s.votes.down)) * 100)}% 👍 · ${s.votes.up} 👍, ${s.votes.down} 👎 on ${s.votes.stories} stor${s.votes.stories === 1 ? "y" : "ies"} from ${s.votes.voters} ${s.votes.voters === 1 ? "person" : "people"}`
-            : "none yet: vote with the 👍/👎 buttons under digest stories",
-        inline: false,
-      },
       { name: "This server", value: `${s.follows} followed topic${s.follows === 1 ? "" : "s"} · up ${h}h ${m}m`, inline: false },
     )
     .setTimestamp(new Date());

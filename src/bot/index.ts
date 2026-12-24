@@ -20,7 +20,6 @@ import { flushLogs, log } from "../util/logger.js";
 import { startHeartbeat } from "./heartbeat.js";
 
 import { handleButton as handleDigestButton } from "./commands/digest.js";
-import { handleVoteButton } from "./voteButtons.js";
 
 /* ====================================================================== */
 /* Utilities                                                              */
@@ -105,7 +104,9 @@ async function main() {
       /* -------------------------------- Buttons -------------------------------- */
       if (i.isButton()) {
         if (i.customId.startsWith("digest:")) await handleDigestButton(i);
-        else if (i.customId.startsWith("vote:")) await handleVoteButton(i);
+        // 👍/👎 rows on digests posted before voting was removed: say so instead of failing.
+        else if (i.customId.startsWith("vote:"))
+          await i.reply({ content: "Voting has been removed. Use Prev, Next or Refresh to see this digest without the vote buttons.", flags: MessageFlags.Ephemeral });
         return;
       }
     } catch (err: any) {
