@@ -5,6 +5,7 @@ import { runMigrations } from "../../src/db/migrate.js";
 import { setItemEntities } from "../../src/core/graph.js";
 import { entityCounts, topEntities } from "../../src/core/entityStats.js";
 import { chartReply } from "../../src/bot/commands/graph.js";
+import { risingEntities } from "../../src/core/trends.js";
 import { attachTopic } from "../../src/db/items.js";
 
 const TOPIC = "statsland";
@@ -70,5 +71,18 @@ describe("/graph chart", () => {
 
   it("says so when there is nothing yet", async () => {
     expect((await chartReply("nothing-here", "7d")).content).toMatch(/^No entities yet/);
+  });
+});
+
+describe("risingEntities", () => {
+  it("lists what rose, with stories per day over the window and its best story", async () => {
+    await pool.query("UPDATE items SET score = 5 WHERE id = 'st-2'");
+    const trends = await risingEntities(TOPIC, "7d", { now: NOW });
+    expect(trends.map((t) => [t.entity.label, t.rise])).toEqual([["Alpha Corp", 3]]); // Beta fell, Gamma stayed
+    const [alpha] = trends;
+    expect(alpha.perDay).toHaveLength(7);
+    expect(alpha.perDay.reduce((a, b) => a + b, 0)).toBe(3);
+    expect(alpha.perDay.slice(4)).toEqual([1, 1, 1]); // 3, 2 and 1 days ago
+    expect(alpha.story?.id).toBe("st-2"); // highest score
   });
 });

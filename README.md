@@ -37,13 +37,14 @@ with no link to another are listed under the image instead.*
 | `/ask question [topic]` | Answers from the stored stories only, citing them as [1], [2]…; says so when they don't cover the question |
 | `/follow add|remove|list` | A channel gets a topic's digest every day at an hour (UTC); `add` takes `type` too. Defaults to members with Manage Channels; adjustable in Server Settings → Integrations |
 | `/graph topic [format] [window] [max]` | Default `chart`: the top 10 entities in the window (default 7d) as a ranked bar chart, by stories mentioning them, colored by type (person, organization, place, product/technology, other), with ↑/↓ against the window of the same length before. `network`: the co-occurrence graph as a PNG (ForceAtlas2 layout, Louvain communities), linked entities drawn and labelled, the rest listed as "Also mentioned"; `text`: the same as text |
+| `/trends topic [window]` | The entities whose mentions rose most against the window of the same length before (default 7d), each with its count change, a per-day sparkline and its best story in the window |
 | `/entities topic [limit]` | Debug: recent items with extracted entities; full rows attached as JSON |
 | `/inspect id` | Debug: one stored item, including canonical URL, duplicate link and score |
 | `/sources` | Lists registered and enabled sources, and which are queried per topic type |
 | `/status` | Queues, collected stories, this month's Claude spend against the cap (Manage Channels by default) |
 
 Commands are registered on every startup: to `DEV_GUILD_ID` if set (instant), otherwise globally (can take up to an hour).
-`/digest`, `/graph`, `/ask` and `/follow` allow `RATE_LIMIT_PER_MINUTE` uses per user each (default 4), and `/ask` has a
+`/digest`, `/graph`, `/trends`, `/ask` and `/follow` allow `RATE_LIMIT_PER_MINUTE` uses per user each (default 4), and `/ask` has a
 bot-wide daily cap (`ASK_DAILY_LIMIT`, default 100).
 
 ## Architecture
