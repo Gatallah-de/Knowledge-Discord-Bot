@@ -60,7 +60,7 @@ bot-wide daily cap (`ASK_DAILY_LIMIT`, default 100).
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
   user(["Discord users"]) <-->|"slash commands, buttons"| bot
 
   subgraph stack ["Docker Compose stack: synapse"]
