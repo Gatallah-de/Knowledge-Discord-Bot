@@ -179,11 +179,15 @@ export function layoutNetwork(nodes: GNode[], edges: GEdge[], opts: RenderOpts =
     const w = c.x2 - c.x1 - 2 * mx, h = c.y2 - c.y1 - myTop - myBottom;
     const xs = [...pos.values()].map((p) => p[0]), ys = [...pos.values()].map((p) => p[1]);
     const ex = (Math.max(...xs) - Math.min(...xs)) / 2 || 1e-6, ey = (Math.max(...ys) - Math.min(...ys)) / 2 || 1e-6;
-    // Uniform scale that fits the cell; small groups don't stretch across a big cell.
-    const s = Math.min(w / 2 / ex, h / 2 / ey, 70 * Math.sqrt(members.length));
+    // Fit the cell, stretched at most 1.8 times more along one axis; small groups don't spread
+    // across a big cell.
+    const cap = 70 * Math.sqrt(members.length);
+    let sx = Math.min(w / 2 / ex, cap), sy = Math.min(h / 2 / ey, cap);
+    sx = Math.min(sx, sy * 1.8);
+    sy = Math.min(sy, sx * 1.8);
     const cx = (c.x1 + mx + c.x2 - mx) / 2, cy = (c.y1 + myTop + c.y2 - myBottom) / 2;
     const ox = (Math.max(...xs) + Math.min(...xs)) / 2, oy = (Math.max(...ys) + Math.min(...ys)) / 2;
-    for (const [n, [x, y]] of pos) xy.set(n, [cx + (x - ox) * s, cy + (y - oy) * s]);
+    for (const [n, [x, y]] of pos) xy.set(n, [cx + (x - ox) * sx, cy + (y - oy) * sy]);
   });
 
   let nMin = Infinity, nMax = -Infinity;
