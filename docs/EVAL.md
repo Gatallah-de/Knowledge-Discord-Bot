@@ -68,7 +68,7 @@ fails if Claude's scores drop.
 | Entities | precision | recall | F1 |
 |---|---|---|---|
 | heuristic | 10% | 75% | 17% |
-| Claude | 84% | 91% | 88% |
+| Claude | 87% | 89% | 88% |
 
 | Relevance | precision | recall | F1 | accuracy |
 |---|---|---|---|---|

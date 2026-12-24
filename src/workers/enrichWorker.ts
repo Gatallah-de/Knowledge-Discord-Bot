@@ -14,7 +14,8 @@ import { extractEntities, mergeEntities, type Entity } from "../core/entities.js
 import { canonicalizeUrl } from "../util/canonical.js";
 import { sha1Hex } from "../util/hashing.js";
 import { rescoreItemById } from "../core/scoring.js";
-import { setItemEntities } from "../core/graph.js";
+import { markForRelink, setItemEntities } from "../core/graph.js";
+import { learnAliases } from "../core/entityNames.js";
 
 /**
  * ENRICH worker (idempotent)
@@ -83,6 +84,13 @@ async function findPrimary(canonicalHash: string, selfId: string): Promise<strin
   return rows[0]?.id ?? null;
 }
 
+/** Who published the item, for Claude: Google News names it in author, feeds in raw.feed. */
+function publisherOf(item: { source: string; author: string | null; raw: unknown }): string | null {
+  if (item.source === "gnews") return item.author;
+  const feed = (item.raw as { feed?: unknown } | null)?.feed;
+  return typeof feed === "string" ? feed : null;
+}
+
 export async function enrichItem(itemId: string): Promise<EnrichResult> {
   const res = await pool.query<{
     id: string;
@@ -95,8 +103,9 @@ export async function enrichItem(itemId: string): Promise<EnrichResult> {
     enriched_hash: string | null;
     complete: boolean;
     lang: string | null;
+    raw: unknown;
   }>(
-    `SELECT id, source, url, title, author, summary, content_hash, enriched_hash, raw->>'lang' AS lang,
+    `SELECT id, source, url, title, author, summary, content_hash, enriched_hash, raw->>'lang' AS lang, raw,
             analysis_source IS NOT NULL AND embedding IS NOT NULL AS complete
      FROM items WHERE id = $1`,
     [itemId],
@@ -120,7 +129,7 @@ export async function enrichItem(itemId: string): Promise<EnrichResult> {
   // per content), otherwise the heuristic extractor.
   const lowValue = lowValueReason(item);
   const hash = item.content_hash ?? contentHash({ title: item.title ?? "", summary: item.summary, url: item.url });
-  const outcome = lowValue ? null : await analyzeContent(hash, item);
+  const outcome = lowValue ? null : await analyzeContent(hash, { ...item, publisher: publisherOf(item) });
   const llm = !outcome || outcome.status === "skipped" ? null : outcome.analysis;
   if (outcome?.status === "skipped" && outcome.reason !== "no_key") {
     log.warn({ itemId, reason: outcome.reason }, "enrich:llm_skipped");
@@ -164,7 +173,10 @@ export async function enrichItem(itemId: string): Promise<EnrichResult> {
     }
   }
 
-  await setItemEntities(item.id, entities);
+  // Aliases Claude named (AfD for Alternative for Germany) merge those names into one node;
+  // items already linked under a name that just became an alias are linked again by maintenance.
+  if (llm) await markForRelink(await learnAliases(llm.entities));
+  await setItemEntities(item.id, entities, item);
 
   // Embedding (local model) for topic relevance, clustering and /ask. Not fatal if it fails.
   try {
