@@ -15,7 +15,8 @@
     "test:all": "vitest run",
     "test:watch": "vitest --project unit",
     "eval": "tsx scripts/eval.ts",
-    "eval:gate": "tsx scripts/evalGate.ts"
+    "eval:gate": "tsx scripts/evalGate.ts",
+    "check:mermaid": "node scripts/check-mermaid.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

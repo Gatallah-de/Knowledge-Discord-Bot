@@ -69,6 +69,23 @@ jobs:
           REDIS_URL: redis://localhost:6379
           LOG_LEVEL: warn
 
+  diagrams:
+    name: Mermaid diagrams render (README.md, docs/)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Render every Mermaid block with mermaid-cli; fail on a parse error
+        run: npm run check:mermaid -- diagrams
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagrams
+          path: diagrams/*.svg
+          if-no-files-found: ignore
+
   docker-smoke:
     name: Docker image + compose smoke test
     runs-on: ubuntu-latest
