@@ -189,3 +189,54 @@ describe("paging", () => {
     expect(buttonIds(r.reply.components)[0]).toMatch(/^digest:page:[\w-]{12}:0$/);
   });
 });
+
+describe("page size", () => {
+  // Stories of three Google News articles each, with the long redirect URLs Google News uses
+  // (150–700 characters) and long titles: five of them don't fit in one embed.
+  const longUrl = (n: number) => `https://news.google.com/rss/articles/CBMi${"A".repeat(560)}${n}?oc=5`;
+  beforeEach(async () => {
+    await pool.query("DELETE FROM items");
+    for (let k = 0; k < 9; k++) {
+      for (let m = 0; m < 3; m++) {
+        const id = `big-${k}-${m}`;
+        await pool.query(
+          `INSERT INTO items (id, source, url, title, summary, raw, content_hash, enriched_hash, score, published_at, embedding)
+           VALUES ($1, 'gnews', $2, $3, $4, '{}', $1, $1, $5, now() - interval '2 hours', $6::vector)`,
+          [id, longUrl(k * 10 + m), `Story ${k}: a long headline about the same event that goes on and on, article ${m} of three`, `Text ${k}.`, 0.9 - k * 0.01 - m * 0.001, toVector(basis(k))],
+        );
+        await attachTopic(id, STORY_TOPIC);
+        await pool.query("UPDATE item_topics SET relevant = true, judged_with = $2 WHERE item_id = $1", [id, RELEVANCE_RULE_VERSION]);
+      }
+    }
+    configureLlm({ apiKey: "" }); // no Claude: summaries are the articles' own text
+  });
+
+  it("fits every page in Discord's limit, moving stories to the next page, never cutting a link", async () => {
+    const first = await buildDigest({ topic: STORY_TOPIC, sources: [], window: "24h", page: 0 });
+    expect(first.stories).toBe(9);
+    const seen: number[] = [];
+    let pages = 1;
+    for (let p = 0; p < pages; p++) {
+      const d = p === 0 ? first : (await buildDigestPage(first.snapshot, p))!;
+      pages = Number(/page \d+\/(\d+)/.exec(d.embed.data.footer!.text)![1]);
+      const text = d.embed.data.description!;
+      expect(text.length).toBeLessThanOrEqual(4096);
+      // every link complete: as many "](" as "[", each URL closed
+      expect((text.match(/\[/g) ?? []).length).toBe((text.match(/\]\(https:[^)\s]+\)/g) ?? []).length);
+      const numbers = [...text.matchAll(/^\*\*(\d+)\. \[/gm)].map((m) => Number(m[1]));
+      expect(numbers.length).toBeLessThan(5); // these stories are too big for five a page
+      // vote buttons carry the stories' numbers
+      const up = (d.components[1]?.components ?? []).map((c) => (c.toJSON() as { label: string }).label);
+      expect(up).toEqual(numbers.map(String));
+      seen.push(...numbers);
+    }
+    expect(seen).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]); // each story once, in order
+    expect(pages).toBeGreaterThan(2);
+  });
+
+  it("keeps the visible text of related links short", async () => {
+    const d = await buildDigest({ topic: STORY_TOPIC, sources: [], window: "24h", page: 0 });
+    const also = d.embed.data.description!.split("\n").find((l) => l.startsWith("Also: "))!;
+    for (const m of also.matchAll(/\[([^\]]+)\]\(/g)) expect(m[1].length).toBeLessThanOrEqual(60);
+  });
+});

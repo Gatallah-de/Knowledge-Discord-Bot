@@ -17,15 +17,18 @@ export type SnapshotQuery = {
   /** When the topic was last fetched with its type's sources (src/core/topicFetches.ts). */
   fetchedAt?: Date | null;
 };
-/** unchecked: when the snapshot was taken, Claude hadn't judged whether the story is on-topic. */
-export type SnapshotStory = { ids: string[]; unchecked?: boolean };
+/**
+ * unchecked: when the snapshot was taken, Claude hadn't judged whether the story is on-topic.
+ * page: the page it is shown on, laid out by size when the snapshot was taken (older snapshots: none).
+ */
+export type SnapshotStory = { ids: string[]; unchecked?: boolean; page?: number };
 export type Snapshot = SnapshotQuery & { id: string; stories: SnapshotStory[]; createdAt: Date };
 
-export async function saveSnapshot(q: SnapshotQuery, stories: Story[], unchecked: Set<string> = new Set()): Promise<Snapshot> {
+export async function saveSnapshot(q: SnapshotQuery, stories: Story[], unchecked: Set<string> = new Set(), pages?: number[]): Promise<Snapshot> {
   const id = randomBytes(9).toString("base64url"); // 12 characters, fits a button's custom id
-  const rows: SnapshotStory[] = stories.map((s) => {
+  const rows: SnapshotStory[] = stories.map((s, n) => {
     const ids = s.members.map((m) => m.id);
-    return ids.some((i) => unchecked.has(i)) ? { ids, unchecked: true } : { ids };
+    return { ids, ...(ids.some((i) => unchecked.has(i)) ? { unchecked: true } : {}), ...(pages ? { page: pages[n] } : {}) };
   });
   const { rows: r } = await pool.query<{ created_at: Date }>(
     `INSERT INTO digest_snapshots (id, topic, sources, time_window, title, stories, topic_type, fetched_at)

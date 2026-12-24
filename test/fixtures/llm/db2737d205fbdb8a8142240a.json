@@ -1,0 +1,111 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 600,
+    "thinking": {
+      "type": "disabled"
+    },
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "summary": {
+              "type": "string"
+            },
+            "entities": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "enum": [
+                      "TECH",
+                      "PRODUCT",
+                      "ORG",
+                      "PERSON",
+                      "PROJECT",
+                      "EVENT",
+                      "PLACE"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "text",
+                  "type"
+                ]
+              }
+            },
+            "technologies": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "summary",
+            "entities",
+            "technologies"
+          ]
+        }
+      }
+    },
+    "system": [
+      {
+        "type": "text",
+        "text": "You analyze items from news feeds (technology sources such as Hacker News, Lobsters, DEV, GitHub and engineering blogs, and general, gaming and science news from Google News and news sites) for a Discord bot that builds topic digests and an entity graph.\n\nFor each item you receive its source, title, URL and, when available, the text the source provides. Return JSON with three fields.\n\nsummary: one or two plain sentences, at most 45 words, saying what the item is about: what happened, what was announced or found, or what it offers. Describe the item itself, for any reader: never comment on whether it is about technology, relevant or interesting, or on what it lacks (never \"It has no technology content\" or \"of limited interest to developers\"). Use only what the item says; never invent version numbers, dates, benchmarks or quotes. If there is too little text to say more than the title, restate the title as a sentence. No marketing tone, no \"This article\".\n\nentities: the named things the item is about, each with a type:\n- TECH: languages, frameworks, libraries, runtimes, protocols, standards, databases (React, Rust, WebAssembly, PostgreSQL, HTTP/3, Kubernetes).\n- PRODUCT: commercial products and services (GitHub Copilot, AWS Lambda, iPhone).\n- ORG: companies, foundations, agencies, communities (Google, the Rust Foundation, CNCF).\n- PERSON: people named in the item.\n- PROJECT: open-source repositories or tools that are not well-known technologies (a repo name on GitHub).\n- EVENT: conferences, releases treated as events, incidents (KubeCon, the CrowdStrike outage).\n- PLACE: countries, cities, regions, when relevant.\nUse the canonical spelling and casing (WebAssembly, not webassembly or WASM; Node.js; PostgreSQL). Merge duplicates. Leave out generic words (software, update, developer, release, tutorial, guide, performance), the source itself (Hacker News, DEV) and the author of a blog post unless the item is about them. At most 12 entities; most items have 2 to 6.\n\ntechnologies: lowercase names of the software technologies the item is substantially about, for topic matching: \"react\", \"rust\", \"kubernetes\", \"postgresql\", \"webassembly\", \"python\", \"go\". Include a technology only if the item is about it, not if it is mentioned in passing. Ordinary words that happen to share a name do not count: \"markets react to rate cuts\" is not about react, \"rust on old cars\" is not about rust, a python snake is not about python. If the item is not about software at all, return an empty list.\n\nExample input:\nsource: hn\ntitle: Show HN: A tiny WebAssembly runtime written in Rust\nurl: https://github.com/user1/wasmlet\ntext: wasmlet runs WASI modules in under 1 MB of memory. Built for embedded Linux boards.\n\nExample output:\n{\"summary\":\"wasmlet is a small WebAssembly runtime written in Rust that runs WASI modules in under 1 MB of memory, aimed at embedded Linux boards.\",\"entities\":[{\"text\":\"wasmlet\",\"type\":\"PROJECT\"},{\"text\":\"WebAssembly\",\"type\":\"TECH\"},{\"text\":\"Rust\",\"type\":\"TECH\"},{\"text\":\"WASI\",\"type\":\"TECH\"}],\"technologies\":[\"webassembly\",\"rust\",\"wasi\"]}",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "source: gnews\ntitle: NASA delays the Artemis III Moon landing to 2028\nurl: https://eval.example/j3\ntext: The agency cited delays in SpaceX's Starship lander and new spacesuits."
+      }
+    ]
+  },
+  "status": 200,
+  "response": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011CiKXhXuKX3pVWBTt1aFM7",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"summary\":\"NASA has delayed the Artemis III Moon landing to 2028, citing delays in SpaceX's Starship lander and new spacesuits.\",\"entities\":[{\"text\":\"NASA\",\"type\":\"ORG\"},{\"text\":\"Artemis III\",\"type\":\"PROJECT\"},{\"text\":\"SpaceX\",\"type\":\"ORG\"},{\"text\":\"Starship\",\"type\":\"PRODUCT\"}],\"technologies\":[]}"
+      }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+      "input_tokens": 76,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 1516,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "output_tokens": 145,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "service_tier": "standard",
+      "inference_geo": "global",
+      "speed": "standard"
+    },
+    "diagnostics": null
+  }
+}

@@ -14,8 +14,18 @@ import { contentHash, unjudgedForTopic } from "../db/items.js";
 import { summarizeStory } from "../llm/storySummary.js";
 import { log } from "../util/logger.js";
 
+/** At most this many stories a page; fewer when their text wouldn't fit (see layoutPages). */
 export const STORIES_PER_PAGE = 5;
 const MAX_RELATED = 2;
+/** Discord's limit for an embed description. */
+export const DESCRIPTION_LIMIT = 4096;
+const STORY_SEPARATOR = "\n\n";
+/** Longest summary shown (formatStory). */
+const SUMMARY_MAX = 320;
+/** Visible text of an "Also:" link: Google News URLs alone take 150–700 characters. */
+const RELATED_TITLE_MAX = 60;
+/** Room for what can grow after a page is laid out: an engagement count, the age label. */
+const LAYOUT_SLACK = 64;
 
 export function truncate(text: string | null | undefined, max: number): string {
   const t = (text ?? "").replace(/\s+/g, " ").trim();
@@ -54,12 +64,50 @@ export function ageLabel(iso: string | null | undefined, now = Date.now()): stri
   return `${Math.floor(h / 24)}d ago`;
 }
 
-function itemTitle(i: StoryItem): string {
-  return linkText(truncate(i.title ?? i.url, 110));
+function itemTitle(i: StoryItem, max = 110): string {
+  return linkText(truncate(i.title ?? i.url, max));
+}
+
+/** The most characters a story can take on a page: with the longest summary, plus slack. */
+export function storyBudget(s: Story, n: number): number {
+  return formatStory(s, n, "x".repeat(SUMMARY_MAX), 0, true).length + LAYOUT_SLACK;
+}
+
+/**
+ * The page of each story: up to STORIES_PER_PAGE a page, and a story that wouldn't fit in the
+ * page's description moves to the next one. Laid out once, when the snapshot is taken, from
+ * each story's largest possible size, so every page always fits and paging never moves a story.
+ */
+export function layoutPages(stories: Story[], limit = DESCRIPTION_LIMIT): number[] {
+  const pages: number[] = [];
+  let page = 0;
+  let used = 0;
+  let count = 0;
+  stories.forEach((s, i) => {
+    const size = storyBudget(s, i + 1);
+    if (count > 0 && (count >= STORIES_PER_PAGE || used + STORY_SEPARATOR.length + size > limit)) {
+      page++;
+      used = 0;
+      count = 0;
+    }
+    used += (count > 0 ? STORY_SEPARATOR.length : 0) + size;
+    count++;
+    pages.push(page);
+  });
+  return pages;
+}
+
+/** A page's description; should a story still be too long, its "Also:" links, then its summary, go. Never cut. */
+function pageDescription(parts: Array<{ s: Story; n: number; summary: string | null; unchecked: boolean }>, now: number): string {
+  for (const level of [0, 1, 2]) {
+    const text = parts.map((p) => formatStory(p.s, p.n, level < 2 ? p.summary : null, now, p.unchecked, level < 1)).join(STORY_SEPARATOR);
+    if (text.length <= DESCRIPTION_LIMIT || level === 2) return text;
+  }
+  return "";
 }
 
 /** One story as a digest entry: headline, meta line, summary, and up to two related links. */
-export function formatStory(s: Story, n: number, summary: string | null, now = Date.now(), unchecked = false): string {
+export function formatStory(s: Story, n: number, summary: string | null, now = Date.now(), unchecked = false, related = true): string {
   const lead = s.lead;
   const sources = storySources(s).map(sourceLabel);
   const meta = [
@@ -71,11 +119,11 @@ export function formatStory(s: Story, n: number, summary: string | null, now = D
     .filter(Boolean)
     .join(" · ");
   const lines = [`**${n}. [${itemTitle(lead)}](${lead.url})**`, meta];
-  if (summary) lines.push(`> ${truncateSentences(summary, 320)}`);
-  const related = s.members.slice(1, 1 + MAX_RELATED);
-  if (related.length) {
-    const more = s.members.length - 1 - related.length;
-    const links = related.map((r) => `[${itemTitle(r)}](${r.url}) (${sourceLabel(r.source)})`).join(" · ");
+  if (summary) lines.push(`> ${truncateSentences(summary, SUMMARY_MAX)}`);
+  const others = related ? s.members.slice(1, 1 + MAX_RELATED) : [];
+  if (others.length) {
+    const more = s.members.length - 1 - others.length;
+    const links = others.map((r) => `[${itemTitle(r, RELATED_TITLE_MAX)}](${r.url}) (${sourceLabel(r.source)})`).join(" · ");
     lines.push(`Also: ${links}${more > 0 ? ` and ${more} more` : ""}`);
   }
   return lines.join("\n");
@@ -169,6 +217,7 @@ export async function buildDigest(st: DigestState, opts: { buttons?: boolean; ti
     { topic: st.topic, sources: st.sources, window: st.window, title: opts.title ?? null, topicType: type, fetchedAt },
     stories,
     unchecked,
+    layoutPages(stories),
   );
   return renderDigest(snap, stories, st.page, opts);
 }
@@ -194,17 +243,22 @@ function uncheckedLeads(snap: Snapshot): Set<string> {
 }
 
 async function renderDigest(snap: Snapshot, stories: Story[], requestedPage: number, opts: { buttons?: boolean; title?: string }): Promise<DigestMessage> {
-  const pages = Math.max(1, Math.ceil(stories.length / STORIES_PER_PAGE));
+  // The snapshot's layout; older snapshots (and one whose stories were deleted since) are laid out now.
+  const stored = snap.stories.map((s) => s.page);
+  const pageOf = stored.length === stories.length && stored.every((p) => typeof p === "number") ? (stored as number[]) : layoutPages(stories);
+  const pages = Math.max(1, (pageOf.at(-1) ?? 0) + 1);
   const page = Math.min(requestedPage, pages - 1);
-  const shown = stories.slice(page * STORIES_PER_PAGE, (page + 1) * STORIES_PER_PAGE);
+  const shownIdx = stories.map((_, i) => i).filter((i) => pageOf[i] === page);
+  const shown = shownIdx.map((i) => stories[i]);
   const summaries = await Promise.all(shown.map((s) => storySummary(snap.topic, s)));
   const unchecked = uncheckedLeads(snap);
   const uncheckedCount = stories.filter((s) => unchecked.has(s.lead.id)).length;
 
   const description = shown.length
-    ? shown
-        .map((s, i) => formatStory(s, page * STORIES_PER_PAGE + i + 1, summaries[i], Date.now(), unchecked.has(s.lead.id)))
-        .join("\n\n")
+    ? pageDescription(
+        shown.map((s, k) => ({ s, n: shownIdx[k] + 1, summary: summaries[k], unchecked: unchecked.has(s.lead.id) })),
+        Date.now(),
+      )
     : [
         "_No stories yet._ A fresh ingest is queued: try **Refresh** in a minute,",
         "or a longer window: `/digest topic:" + snap.topic + " window:7d`.",
@@ -214,7 +268,7 @@ async function renderDigest(snap: Snapshot, stories: Story[], requestedPage: num
   const embed = new EmbedBuilder()
     .setTitle(opts.title ?? snap.title ?? `Digest: ${snap.topic}`)
     .setColor(0x5865f2)
-    .setDescription(description.slice(0, 4096))
+    .setDescription(description)
     .setFooter({
       text: [
         `${stories.length} stories from ${articles} articles`,
@@ -249,17 +303,16 @@ async function renderDigest(snap: Snapshot, stories: Story[], requestedPage: num
       ),
     );
     // One 👍 and one 👎 per story shown, numbered like the stories (Discord: 5 buttons a row).
-    const first = page * STORIES_PER_PAGE;
     for (const [vote, emoji] of [["up", "👍"], ["down", "👎"]] as const) {
       if (!shown.length) break;
       components.push(
         new ActionRowBuilder<ButtonBuilder>().addComponents(
-          shown.map((_, i) =>
+          shownIdx.map((i) =>
             new ButtonBuilder()
-              .setCustomId(voteCustomId(snap.id, first + i, vote))
+              .setCustomId(voteCustomId(snap.id, i, vote))
               .setStyle(ButtonStyle.Secondary)
               .setEmoji(emoji)
-              .setLabel(String(first + i + 1)),
+              .setLabel(String(i + 1)),
           ),
         ),
       );

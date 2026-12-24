@@ -14,7 +14,7 @@ local sentence embeddings (**transformers.js**), and **graphology** + **node-can
   sources and how relevance is judged, and `type:` on `/digest` and `/follow` corrects it.
 - **`/ask`**: answers from the collected stories only, citing them, and says so when they don't cover a question.
 - **`/follow`**: a channel gets a topic's digest every day.
-- **Measured** ([docs/EVAL.md](docs/EVAL.md)): on 59 labelled items, Claude's entities score 89% F1 against 18% for
+- **Measured** ([docs/EVAL.md](docs/EVAL.md)): on 59 labelled items, Claude's entities score 88% F1 against 18% for
   the old heuristic, and it decides whether an item is really about a topic with 97% accuracy against 59% for
   keyword matching.
 - **Cheap to run**: about $0.0001 per Claude call, every result cached, a hard monthly cap in code.
@@ -114,9 +114,13 @@ flowchart LR
   region included (Berlin for `germany`, asked once per place and cached); or, for items Claude did not analyze, if its embedding is close enough to the topic's. Items from a tag feed (DEV,
   Lobsters) for which Claude lists no technologies at all (usually a bare title) keep the feed's tag. Embeddings are computed
   in-process (no API, no cost) and stored with pgvector.
-- **Stories** (`src/core/stories.ts`): a digest groups articles about the same thing (embedding similarity ≥ 0.55,
-  measured: same-story pairs 0.57–0.82, related ones 0.26–0.43). A story with several articles gets one Claude
-  summary, cached by its articles' content.
+- **Stories** (`src/core/stories.ts`): a digest groups articles about the same event. Similarity ≥ 0.80 (copies,
+  syndicated text) is one story, below 0.55 never. In between, where same-story pairs and different events of one kind
+  both fall (a German U-18 roster and a World Juniors roster: 0.57), two articles are grouped if Claude's entities
+  share something specific (not the topic, a place or the publisher), or else if Claude says they cover the same event:
+  one cached call per pair, at most 30 new ones per digest. A story with several articles gets one Claude summary,
+  cached by its articles' content and the topic's type, which picks the prompt: a developer angle for tech topics,
+  neutral for news, gaming and science.
 - **/ask** (`src/llm/ask.ts`): the question's nearest stored stories (pgvector), and Claude answers from those alone
   with numbered citations.
 - **/follow** (`src/core/subscriptions.ts`): each subscription drives a daily job scheduler that posts the digest to
@@ -207,7 +211,7 @@ credentials).
 
 - The heuristic fallback extractor is noisy (10% precision on the evaluation set); it only runs without a key or
   past the monthly budget.
-- Grouping stories uses one fixed similarity threshold (0.55); very short items can end up alone.
+- Grouping stories starts from one similarity threshold (0.55); very short items can end up alone.
 
 ## Costs
 

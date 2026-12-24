@@ -1,0 +1,76 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 40,
+    "thinking": {
+      "type": "disabled"
+    },
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "same_event": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "same_event"
+          ]
+        }
+      }
+    },
+    "system": [
+      {
+        "type": "text",
+        "text": "You decide whether two news articles cover the same story, for a digest bot that groups articles into stories.\n\nYou receive two articles, each with its source, title and the short text the source provides.\n\nsame_event: true if both report on the same specific event, release, announcement, decision or finding, even when they are worded differently, written in different languages, or one adds details or analysis the other lacks. False if they are about different events, even of the same kind, about the same country, organization or product, or published on the same day: two different team rosters, two different elections, two releases of different products, a release and an unrelated tutorial.\n\nReturn JSON: {\"same_event\": boolean}.\n\nExample: \"React 20 ships a compiler\" and \"Notes on the React 20 release\" → {\"same_event\":true}\nExample: \"Germany names U-18 women's team for the World Championship\" and \"Germany announces roster for the World Juniors\" → {\"same_event\":false}",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Article 1\nsource: gnews\ntitle: Germany Names U-18 National Team For Women's World Championships\ntext: Germany has announced its U-18 women's national team roster for the Women's World Championships.\n\nArticle 2\nsource: gnews\ntitle: Germany Announces Roster For 2027 World Juniors\ntext: Germany has announced its roster for the 2027 World Juniors, the international junior ice hockey tournament."
+      }
+    ]
+  },
+  "status": 200,
+  "response": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011CiKZ4owfy3eVdNuYX6Xk5",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"same_event\": false}"
+      }
+    ],
+    "container": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+      "input_tokens": 612,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "cache_creation": {
+        "ephemeral_5m_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 0
+      },
+      "output_tokens": 9,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "service_tier": "standard",
+      "inference_geo": "global",
+      "speed": "standard"
+    },
+    "diagnostics": null
+  }
+}
