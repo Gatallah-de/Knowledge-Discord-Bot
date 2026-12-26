@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synapse: live demo</title>
+<meta name="description" content="A Discord bot that collects news and tech stories, groups them across sources and summarizes them with Claude. Rebuilt daily from live data.">
+<style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0f1115;color:#e2e8f0;font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+header,main,footer{max-width:1180px;margin:0 auto;padding:0 20px}header{padding-top:28px}h1{margin:0;font-size:28px}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 8px}nav a{color:#e2e8f0;background:#1b1f27;border:1px solid #2a303b;border-radius:999px;padding:4px 14px;text-decoration:none}nav a:hover{border-color:#60a5fa}
+a{color:#93c5fd}h2{margin:40px 0 4px;font-size:24px;border-top:1px solid #2a303b;padding-top:28px}h3{margin:28px 0 8px;font-size:18px;color:#cbd5e1}
+.type{font-size:13px;color:#94a3b8;border:1px solid #2a303b;border-radius:6px;padding:1px 8px;vertical-align:middle}
+.muted{color:#94a3b8}.small{font-size:14px}ol.stories{padding-left:0;list-style:none}ol.stories li{margin:0 0 18px}
+.title{margin:0;font-weight:600}.n{color:#94a3b8}.meta{margin:2px 0;color:#94a3b8;font-size:14px}.summary{margin:4px 0;border-left:3px solid #2a303b;padding-left:10px}
+.also{margin:2px 0;font-size:14px}.src{color:#94a3b8}figure{margin:0}img{max-width:100%;height:auto;border-radius:8px;border:1px solid #2a303b}figcaption{color:#94a3b8;font-size:14px;margin-top:6px}
+ol.trends li{margin:0 0 10px}.name{font-weight:600}.up{color:#34d399}.spark{font-size:15px;letter-spacing:1px;color:#f59e0b;background:none}.example{font-size:14px}
+.how li{margin-bottom:8px}footer{color:#94a3b8;font-size:14px;padding:32px 20px}</style>
+</head>
+<body>
+<header>
+<h1>Synapse: live demo</h1>
+<p class="muted">What the Discord bot shows, rebuilt from its live data once a day. Last built 2026-12-26 05:31 UTC.</p>
+<nav><a href="#react">react</a><a href="#germany">germany</a><a href="#ai">ai</a><a href="#how">How it works</a></nav>
+</header>
+<main>
+<section id="react" class="topic">
+<h2>react <span class="type">tech</span></h2>
+<h3>Today's digest</h3>
+<p class="muted small">10 top stories from 56 articles in the last 24 hours, grouped across sources and summarized.</p>
+<ol class="stories">
+<li><p class="title"><span class="n">1.</span> <a href="https://dev.to/bbt-it/come-creare-un-piccolo-sito-web-con-claude-code-e-osfoundry-senza-perdere-di-vista-le-pagine-cl0" rel="noopener nofollow" target="_blank">Come creare un piccolo sito web con Claude Code e osFoundry senza perdere di vista le pagine</a></p>
+<p class="meta">26 Dec, 05:09 UTC · DEV</p>
+<p class="summary">A DEV article in Italian explains how to build a small website using Claude Code and osFoundry while keeping track of the individual pages.</p></li>
+<li><p class="title"><span class="n">2.</span> <a href="https://dev.to/hab_16/why-i-replaced-html2canvas-with-pure-vector-jspdf-in-my-react-tailwind-v4-app-343n" rel="noopener nofollow" target="_blank">Why I Replaced html2canvas with Pure Vector jsPDF in My React + Tailwind v4 App</a></p>
+<p class="meta">26 Dec, 05:01 UTC · DEV</p>
+<p class="summary">A DEV post explaining why the author replaced html2canvas with vector-based jsPDF for PDF export in a React and Tailwind v4 app called Resuma.</p></li>
+<li><p class="title"><span class="n">3.</span> <a href="https://github.com/Hari0701/react-sticky-19" rel="noopener nofollow" target="_blank">Hari0701/react-sticky-19</a></p>
+<p class="meta">26 Dec, 04:59 UTC · 1★ · GitHub</p>
+<p class="summary">react-sticky-19 is a drop-in replacement for react-sticky that works with React 19, providing sticky headers and elements.</p></li>
+<li><p class="title"><span class="n">4.</span> <a href="https://dev.to/alamdarpolara/react-revision-notes-only-the-react-you-actually-use-54l1" rel="noopener nofollow" target="_blank">React Revision Notes: Only the React You Actually Use</a></p>
+<p class="meta">26 Dec, 04:00 UTC · DEV</p>
+<p class="summary">A set of concise React revision notes covering only the everyday React features developers actually use, presented point by point.</p></li>
+<li><p class="title"><span class="n">5.</span> <a href="https://dev.to/deliverwebsite/a-navbar-down-the-left-edge-that-draws-how-far-you-have-read-section-progress-in-react-and-motion-24ho" rel="noopener nofollow" target="_blank">A Navbar Down the Left Edge That Draws How Far You Have Read: Section Progress in React and Motion</a></p>
+<p class="meta">26 Dec, 03:58 UTC · DEV</p>
+<p class="summary">A DEV post describes building a vertical navbar along the left edge of a long single-page site that shows reading progress through each section, using React and Motion.</p></li>
+<li><p class="title"><span class="n">6.</span> <a href="https://dev.to/daniel4chaves/how-i-built-a-colombian-judicial-deadline-calculator-and-court-case-monitor-with-typescript-react-3cl" rel="noopener nofollow" target="_blank">How I built a Colombian judicial deadline calculator and court-case monitor with TypeScript, React, Express, and Firebase</a></p>
+<p class="meta">26 Dec, 03:25 UTC · DEV</p>
+<p class="summary">A developer describes building Salander Legal, a web app for litigators in Colombia that calculates judicial deadlines and monitors court cases, using TypeScript, React, Express, and Firebase.</p></li>
+<li><p class="title"><span class="n">7.</span> <a href="https://github.com/LarryWg/spatial-ascii" rel="noopener nofollow" target="_blank">LarryWg/spatial-ascii</a></p>
+<p class="meta">26 Dec, 00:06 UTC · 1★ · GitHub</p>
+<p class="summary">spatial-ascii is a GitHub project that renders interactive 3D ASCII video for React applications, powered by WebGL.</p></li>
+<li><p class="title"><span class="n">8.</span> <a href="https://github.com/MK-stack-collab/Basic-Student-Profile-Via-React" rel="noopener nofollow" target="_blank">MK-stack-collab/Basic-Student-Profile-Via-React</a></p>
+<p class="meta">26 Dec, 00:05 UTC · 1★ · GitHub</p>
+<p class="summary">A GitHub repository named Basic-Student-Profile-Via-React, a collaborative project for building a basic student profile page with React.</p></li>
+<li><p class="title"><span class="n">9.</span> <a href="https://dev.to/nabeelbaghoor/when-my-client-dashboard-fails-to-load-it-says-zero-calls-1dge" rel="noopener nofollow" target="_blank">When My Client Dashboard Fails to Load, It Says Zero Calls</a></p>
+<p class="meta">25 Dec, 21:34 UTC · DEV</p>
+<p class="summary">A developer describes a client dashboard that shows zero calls when it fails to load, and the problem of misleading empty-state displays. The text available is a short excerpt from a longer post.</p></li>
+<li><p class="title"><span class="n">10.</span> <a href="https://github.com/localixai/flowdown" rel="noopener nofollow" target="_blank">Flowdown – Fast, Efficient Streaming Markdown for React and TUIs</a></p>
+<p class="meta">25 Dec, 20:37 UTC · 1 pts · HN</p>
+<p class="summary">Flowdown is a library for rendering streamed Markdown quickly and efficiently in React apps and terminal user interfaces.</p></li>
+</ol>
+<h3>Top entities</h3>
+<figure><img src="img/react-chart.png" alt="Top 10 entities for react over 7 days" loading="lazy" width="1100"><figcaption>Top entities over 7 days, colored by type; ↑/↓ against the 7 days before.</figcaption></figure>
+<h3>Trends</h3>
+<ol class="trends">
+<li><span class="name">TypeScript</span> <span class="up">↑11</span> <span class="muted">2 → 13 · product / technology</span> <code class="spark">▁▁▁▁▅█▆</code><div class="example"><a href="https://dev.to/daniel4chaves/how-i-built-a-colombian-judicial-deadline-calculator-and-court-case-monitor-with-typescript-react-3cl" rel="noopener nofollow" target="_blank">How I built a Colombian judicial deadline calculator and court-case monitor with TypeScript, React, Express, and Firebase</a> <span class="src">(DEV)</span></div></li>
+<li><span class="name">Vite</span> <span class="up">↑11</span> <span class="muted">2 → 13 · product / technology</span> <code class="spark">▁▁▂▁▃▆█</code><div class="example"><a href="https://dev.to/sahiljasrotia/i-built-a-free-interactive-ai-course-with-16-playgrounds-and-35-narrated-videos-react-vite-no-57pm" rel="noopener nofollow" target="_blank">I built a free, interactive AI course with 16 playgrounds and 35 narrated videos (React + Vite, no backend)</a> <span class="src">(DEV)</span></div></li>
+<li><span class="name">React Native</span> <span class="up">↑10</span> <span class="muted">3 → 13 · product / technology</span> <code class="spark">▁▁▃▃██▆</code><div class="example"><a href="https://github.com/MiniAiLive/FaceSDK-All-In-One-React-Native" rel="noopener nofollow" target="_blank">MiniAiLive/FaceSDK-All-In-One-React-Native</a> <span class="src">(GitHub)</span></div></li>
+<li><span class="name">Next.js</span> <span class="up">↑9</span> <span class="muted">5 → 14 · product / technology</span> <code class="spark">▁▂▁▃▇█▁</code><div class="example"><a href="https://dev.to/monoj_kumar_316c7096891f2/how-i-structure-a-laravel-api-for-a-react-nextjs-frontend-4218" rel="noopener nofollow" target="_blank">How I Structure a Laravel API for a React / Next.js Frontend</a> <span class="src">(DEV)</span></div></li>
+<li><span class="name">Rust</span> <span class="up">↑7</span> <span class="muted">2 → 9 · product / technology</span> <code class="spark">▁▃▁██▆▁</code><div class="example"><a href="https://dev.to/mabididev/building-a-local-first-investment-tracker-with-react-rust-and-tauri-4bgo" rel="noopener nofollow" target="_blank">Building a Local-First Investment Tracker with React, Rust, and Tauri</a> <span class="src">(DEV)</span></div></li>
+<li><span class="name">JavaScript</span> <span class="up">new</span> <span class="muted">0 → 7 · product / technology</span> <code class="spark">▁▁▁▃█▃▆</code><div class="example"><a href="https://dev.to/daniel_pertu/a-contact-strip-filters-with-the-in-operator-on-a-plain-object-so-a-kind-called-proto-makes-457g" rel="noopener nofollow" target="_blank">A contact strip filters with the in operator on a plain object, so a kind called __proto__ makes React throw</a> <span class="src">(DEV)</span></div></li>
+<li><span class="name">Motion</span> <span class="up">new</span> <span class="muted">0 → 6 · product / technology</span> <code class="spark">▁▁▁▁███</code><div class="example"><a href="https://dev.to/deliverwebsite/a-navbar-down-the-left-edge-that-draws-how-far-you-have-read-section-progress-in-react-and-motion-24ho" rel="noopener nofollow" target="_blank">A Navbar Down the Left Edge That Draws How Far You Have Read: Section Progress in React and Motion</a> <span class="src">(DEV)</span></div></li>
+<li><span class="name">Three.js</span> <span class="up">new</span> <span class="muted">0 → 5 · product / technology</span> <code class="spark">▁▁▅▅█▁▅</code><div class="example"><a href="https://github.com/situyadav01/premium-portfolio" rel="noopener nofollow" target="_blank">situyadav01/premium-portfolio</a> <span class="src">(GitHub)</span></div></li>
+</ol><p class="muted small">Stories per day over the last 7 days, oldest first.</p>
+<h3>Network</h3>
+<figure><img src="img/react-network.png" alt="Entity network for react over 7 days" loading="lazy" width="1280"><figcaption>Entities mentioned together over 7 days; clusters named by Claude: React Native mobile app development · React frontend frameworks and styling · Local-first desktop apps with Tauri · Vite and TypeScript tooling · LLM agents with React frontends.</figcaption></figure>
+</section>
+<section id="germany" class="topic">
+<h2>germany <span class="type">news</span></h2>
+<h3>Today's digest</h3>
+<p class="muted small">10 top stories from 39 articles in the last 24 hours, grouped across sources and summarized.</p>
+<ol class="stories">
+<li><p class="title"><span class="n">1.</span> <a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxOcURSNU5uX1dYdVp0anVLV3B2akxmcDY5cnh6YWxidmIxZ0tRZ2hJeENxSGRyVDFiNHhzNFhQbEU4MVQwMmNhM284Vmc1WW56eWF6SjVGZzNUUjZHdzEtVWZNWGtfazZnUXZoeWRsbXlZS3lXd18yMXlkcDFZWWh0blRGXzNrUzlBQU1qSFJfVE9NOThJVTNnalF3?oc=5" rel="noopener nofollow" target="_blank">2026 in review: Double joy for Germany at U18 Beach Worlds in Netherlands</a></p>
+<p class="meta">26 Dec, 05:22 UTC · Google News</p>
+<p class="summary">Germany won both the boys&#39; and girls&#39; titles at the FIVB U18 Beach Volleyball World Championships held in the Netherlands, as part of FIVB&#39;s 2026 year-in-review coverage.</p></li>
+<li><p class="title"><span class="n">2.</span> <a href="https://news.google.com/rss/articles/CBMihAFBVV95cUxOSEQ3Ukg3U0JBNnVEckF4S3hzcVdnUEJSQVUwaWhVTFE3TFlGeTBFNHZ2YTNZRUM4c1laV0hWeHBiRFNaTE56cnVEdVZnWjg0dHZ5OVRzRTgzdVpnZkNlRG00YVNuNHdhWlNHeTNEOURXWWhOWTBxbzE5NkEwLVU1YVRQXzI?oc=5" rel="noopener nofollow" target="_blank">Long queue times for UK travellers at German airports spark claims of treaty breach</a></p>
+<p class="meta">26 Dec, 05:03 UTC · Google News</p>
+<p class="summary">Long passport queues for UK travellers at German airports have led to claims that the situation breaches a treaty. The item reports on the complaints raised over the delays.</p></li>
+<li><p class="title"><span class="n">3.</span> <a href="https://news.google.com/rss/articles/CBMihAFBVV95cUxPdDlBeTFGT0h5ZFdieTV5by1keGlGMVd3SlYwamVNcUJFNkx0UHQ0bVJwb19vWVFCZVo5blRlbmt2UEhVdEdmZUJwT2QyYlFvZFNuaXNHM1Nyc1FrTTJvWWM0UFZUVjlEMEVtYzlDUURLUGhBMGQ2eW1JOGRwbXRLU2NtQkE?oc=5" rel="noopener nofollow" target="_blank">German winemakers go teetotal as drinkers shy away from alcohol</a></p>
+<p class="meta">26 Dec, 05:02 UTC · Google News</p>
+<p class="summary">German winemakers are increasingly producing alcohol-free wines as consumers move away from drinking alcohol, according to a Financial Times report.</p></li>
+<li><p class="title"><span class="n">4.</span> <a href="https://news.google.com/rss/articles/CBMinAFBVV95cUxORkJWcElBbmVFMDVwaERrUTA2c2M2S25ObnhYTzJtcnU2R185eFpQRW5CR0luMl9HOHhRNGxhUGt6VXNqRlhxUC1jUU9mYVY2WmswWU1rbjljUmpWYjVlYktiLWNQQV9QanY1XzdxOG93N1Y5YVNDdWdSRy01NGpxRmQ5UllZR1d4ZkViWWh6a3ViVDNrYl9vY2JoRXo?oc=5" rel="noopener nofollow" target="_blank">German union leader warns government about Chinese dumping</a></p>
+<p class="meta">26 Dec, 04:33 UTC · Google News</p>
+<p class="summary">A German union leader warns the government about Chinese dumping, the practice of selling goods below cost, and its effects on German industry.</p></li>
+<li><p class="title"><span class="n">5.</span> <a href="https://news.google.com/rss/articles/CBMingFBVV95cUxOX1ViQmg4cVJRMTQtSW54X1hYT0lEV0I5am1VVXRBalAzaTlYNS11bnV0ZVdxVkZtTkJxaEFPd2pIMk5KaVVNWlNPbEZfNGNOYzBaWXVUb2NhdU0xXzgxSzVyelU0Z3lQTU5qVWJ6ZnppUmkxY2tiMzJQR3NJa3Nxa1kwcG1PVFZxcmJkX3BmZTZLaXM0VnJpd1FnRHVCUQ?oc=5" rel="noopener nofollow" target="_blank">Germany says it can tie research grants to security rules, warns China uses guest researchers</a></p>
+<p class="meta">26 Dec, 04:26 UTC · Google News</p>
+<p class="summary">Germany says it can make research grants conditional on security rules and warns that China uses guest researchers to gain access to German research.</p></li>
+<li><p class="title"><span class="n">6.</span> <a href="https://news.google.com/rss/articles/CBMikAFBVV95cUxNOHd1R2pfb1BYWmhlSWtOU1NRODdYNzM5VGFsTHpQa29CS1Zob0ZTLWFNMjYtZk1tZEczWlNwU056aGlPQjlKMGNPTUNkblZ4UnpLMzRoUjdYN0IwYVJhWWdlRkNRTmtlMmxnTTREdDN1Q0VKRjZsVi10eTVpRUp0LWhwTTE5ZmQ1T1BrV3B0Qkk?oc=5" rel="noopener nofollow" target="_blank">Woman loses lower legs falling between train and platform in Germany</a></p>
+<p class="meta">26 Dec, 02:18 UTC · Google News</p>
+<p class="summary">A woman lost both lower legs after falling between a train and the platform at a station in Germany, according to a Yahoo news item.</p></li>
+<li><p class="title"><span class="n">7.</span> <a href="https://news.google.com/rss/articles/CBMixwFBVV95cUxOdmgxVHBHQnpjbGdydzdqVXFCbnF6Y2tmV2JvbnZOSUd6TDE1bWpTaVRtUFh4QmJCRUNFdFJZYjk5Q044TnhRWXl1N1FQMGFEYnBUNzl4bnAzQmJHdjl0QmVwd21XWVdOdzlRSWtONDQyVWoxamRveUttOWpDS2w3bUhxb1R3Z1dFdjhEOThscUZrVlkxWWRhd0lUNmVCRDNxLVVkRkd4U2owcGY0OEVwVDNvY2NhQUZPcmk1aEdaTDYwaHhnejRB0gHMAUFVX3lxTFBUWU4xQnBaYS1Eb2FPYVFkUjY1VGtST2cwUG80aUg4eERFLXQyTDNVSzFpMGJaZDYzcnZGamlSRHUzS0VQVU1TYUpHNlBCWV93V1JsaGtnalhOd2lqU3FfVFgwd0lEX0ZDdy1yYjc0b3Y3QWhONUhEZjNmN1RzY21JUS00bS1fQXFHbGNxYTN4RGhadlZHR1p5dGVvcVRmb0IwdUxsbkRKU3ZrQ2lBeUJieXh6UUxzQWM2NFRmU18wLTVFUFU0MjBhZXFEUA?oc=5" rel="noopener nofollow" target="_blank">1 likely killed, 10 hurt in two Christmas house explosions in Germany</a></p>
+<p class="meta">26 Dec, 01:41 UTC · Google News</p>
+<p class="summary">Two house explosions on Christmas in Germany reportedly left one person likely dead and ten others injured.</p></li>
+<li><p class="title"><span class="n">8.</span> <a href="https://news.google.com/rss/articles/CBMitwFBVV95cUxNUVNSczdEV2lXdEtoZDVnMHJiOFg4UDY1blBFUk93enpUOW1NNXJDZW8wNUI5allLNkU3aGJybkhzWlNLMnVmcGowY2JLZm93dzAtRzdNYjAtVDFpazBGWlhfV2xNWGthQ0JuNzEzVEl0dzcwMEI5NC1Yb0tmM1phYTZpNFFmUVdBdkFuLWxpODdBaGwyeGZUWnhiSXRfZzd6V3I5WVV1M0p2T3JLQlJ6LVVVTl9Qa3c?oc=5" rel="noopener nofollow" target="_blank">EU-wide smuggling ring uncovered after €50m losses, suspect deported to Germany</a></p>
+<p class="meta">26 Dec, 00:48 UTC · Google News</p>
+<p class="summary">An EU-wide smuggling ring has been uncovered after causing losses of about €50 million, and a suspect has been deported to Germany.</p></li>
+<li><p class="title"><span class="n">9.</span> <a href="https://news.google.com/rss/articles/CBMijAFBVV95cUxOVXVxVkNwRjJ5YVlRcnU0U0hGcExoVkgtcVktUnBwaXJLQ2J5SDdja0VaOEQzeml1Mk9sd0F3NU9jYTBaeUlENDBUdHdMOE1wblVBemtNRGtuSmN3RWo0b0pCMV9DRGdQd1J1blRqSml3TGFoSUZSMW1RUVd0MEF0MWwxcUFMZlVCdm5VVQ?oc=5" rel="noopener nofollow" target="_blank">Two killed after car plunges into lake in eastern Germany</a></p>
+<p class="meta">26 Dec, 00:48 UTC · Google News</p>
+<p class="summary">Two people died after their car plunged into a lake in eastern Germany, according to a report carried by Yahoo.</p></li>
+<li><p class="title"><span class="n">10.</span> <a href="https://news.google.com/rss/articles/CBMipgFBVV95cUxQV0F6cDdIVm9XaUlkLXgwTm9XeDJBSkZtQjF2U3pKclRoN0podkVLSlBTVGtGUzctTEV6Z3cyakZtOEt5d2hkNU9ldy1oeU53VFZDaktpRVdHVDZIb2hnUlAtZnRYZ1NHWUZBeVhsOVAzdnA4OXdVaDVLZEpYTXd3TWVFM2o4aHdiSnk4U0NYVnFGcGZibXREcEtzX3NYdWVsV3JURFNn?oc=5" rel="noopener nofollow" target="_blank">Ukraine&#39;s UN Ambassador Melnyk Calls AfD Putin&#39;s “Fifth Column” in Germany</a></p>
+<p class="meta">26 Dec, 00:24 UTC · Google News</p>
+<p class="summary">Ukraine&#39;s UN Ambassador Melnyk has described Germany&#39;s Alternative for Germany (AfD) party as a &quot;fifth column&quot; for Vladimir Putin.</p></li>
+</ol>
+<h3>Top entities</h3>
+<figure><img src="img/germany-chart.png" alt="Top 10 entities for germany over 7 days" loading="lazy" width="1100"><figcaption>Top entities over 7 days, colored by type; ↑/↓ against the 7 days before.</figcaption></figure>
+<h3>Trends</h3>
+<ol class="trends">
+<li><span class="name">Alternative for Germany</span> <span class="up">new</span> <span class="muted">0 → 14 · organization</span> <code class="spark">▁▁▁▁█▅▂</code><div class="example"><a href="https://news.google.com/rss/articles/CBMipgFBVV95cUxQV0F6cDdIVm9XaUlkLXgwTm9XeDJBSkZtQjF2U3pKclRoN0podkVLSlBTVGtGUzctTEV6Z3cyakZtOEt5d2hkNU9ldy1oeU53VFZDaktpRVdHVDZIb2hnUlAtZnRYZ1NHWUZBeVhsOVAzdnA4OXdVaDVLZEpYTXd3TWVFM2o4aHdiSnk4U0NYVnFGcGZibXREcEtzX3NYdWVsV3JURFNn?oc=5" rel="noopener nofollow" target="_blank">Ukraine&#39;s UN Ambassador Melnyk Calls AfD Putin&#39;s “Fifth Column” in Germany</a> <span class="src">(Google News)</span></div></li>
+<li><span class="name">Saxony-Anhalt</span> <span class="up">new</span> <span class="muted">0 → 12 · place</span> <code class="spark">▁▁▁▁██▁</code><div class="example"><a href="https://news.google.com/rss/articles/CBMilgFBVV95cUxOc2ZBd1JLdWo2TFg4SXhpdjgtZ0ZURXpyaThvQmVXXzg0Q2J3dk9qV3luMkRuRFlYVDZ3MGhnWjdkY3dwbnlGamFybm5BaGxtZUlwbV9rNXd5TUs1LUd4d0hyaFJmcVJLb2hUZ0FUVU9wS3V5Z0FIRjZzOHU0X0JlYjFLa29uQlBBYlFPQ0dlcHV0dkd2WFHSAZYBQVVfeXFMUGtwTFY3VHhRaEZpa3lhRXVkVmZ0c19yUmN4RFZKcUdhdU5LU2MyWUFtRDdPaFViYXVRczZvXzNDS0dtRUNmXzZSeVBGQnJTQ00yS3ZjMUJWOS1YSmJGLWhSci1FZFNGRW5VOVE2SHVpbmFJc0hOb3d4OXVXWDJJcWhMY3ZPYkRYT3RtNTNuQ2l6OVNncjFB?oc=5" rel="noopener nofollow" target="_blank">In Saxony-Anhalt election, small parties will be kingmakers</a> <span class="src">(Google News)</span></div></li>
+<li><span class="name">Frank-Walter Steinmeier</span> <span class="up">new</span> <span class="muted">0 → 7 · person</span> <code class="spark">▁▁▁▁▆▆█</code><div class="example"><a href="https://news.google.com/rss/articles/CBMirwFBVV95cUxNWmJyQlhHNUFqSEZVazNoYkR1ZVhBVzhhV2h0MmFoNmM1aGFYZC1YdEJENzdDM2VlY3FtUllPUXBBVndQNEd3VmhlLUtJZ0JXT3pCempIOG1VS0xsYUFrR3U3Yl81VlJOMmxoYXBjSHJ0a1JTdGg3dk0yOExpVndXek9QOU44SnoxTHRydFFqUnhMZGlhdXQtRU1ITHJfUElOaEc1d21zNF9WcHJYNFRj?oc=5" rel="noopener nofollow" target="_blank">What Steinmeier Said in His Last Christmas Address as Germany’s President</a> <span class="src">(Google News)</span></div></li>
+<li><span class="name">Tesla</span> <span class="up">new</span> <span class="muted">0 → 7 · organization</span> <code class="spark">▁▁▁▁█▄▁</code><div class="example"><a href="https://news.google.com/rss/articles/CBMimwFBVV95cUxNR2ZFbTk3SVg4akYwVWRxcmh6ZU1FVFVWMDR0RlJhVXZsZjUtT2ttQ0ZRaEhMQkRuLTRRNnV2T3RCanlIRjFJMEtLRVhXSU5jZG9mT2tibmdTOWtrdFY3QzNrcmRnMllxZGt0UG9MaHRGOFBVUDVQRHMyNEF1WFIxQk5nS3N3ZTdWNDhSWHAtQlA5eThJeTN2b1c1Yw?oc=5" rel="noopener nofollow" target="_blank">Tesla Plans Thousands of New Jobs in Germany’s Giga Berlin Facility as Elon Musk Ramps Up Cybercab Ambitions</a> <span class="src">(Google News)</span></div></li>
+<li><span class="name">Lockheed Martin</span> <span class="up">new</span> <span class="muted">0 → 6 · organization</span> <code class="spark">▁▁▁▁█▅▁</code><div class="example"><a href="https://www.tagesschau.de/inland/regional/nordrheinwestfalen/wdr-fordgelaende-koeln-ruestungsindustrie-statt-autoproduktion-100.html" rel="noopener nofollow" target="_blank">Produzieren Rüstungsfirmen bald auf Kölner Ford-Gelände?</a> <span class="src">(RSS)</span></div></li>
+<li><span class="name">North Rhine-Westphalia</span> <span class="up">new</span> <span class="muted">0 → 6 · place</span> <code class="spark">▁▁▁▁█▅▁</code><div class="example"><a href="https://www.tagesschau.de/inland/regional/nordrheinwestfalen/wdr-fordgelaende-koeln-ruestungsindustrie-statt-autoproduktion-100.html" rel="noopener nofollow" target="_blank">Produzieren Rüstungsfirmen bald auf Kölner Ford-Gelände?</a> <span class="src">(RSS)</span></div></li>
+<li><span class="name">Rafael</span> <span class="up">new</span> <span class="muted">0 → 6 · organization</span> <code class="spark">▁▁▁▁█▅▁</code><div class="example"><a href="https://www.tagesschau.de/inland/regional/nordrheinwestfalen/wdr-fordgelaende-koeln-ruestungsindustrie-statt-autoproduktion-100.html" rel="noopener nofollow" target="_blank">Produzieren Rüstungsfirmen bald auf Kölner Ford-Gelände?</a> <span class="src">(RSS)</span></div></li>
+<li><span class="name">Berlin</span> <span class="up">new</span> <span class="muted">0 → 5 · place</span> <code class="spark">▁▁▁▁▅██</code><div class="example"><a href="https://news.google.com/rss/articles/CBMimgFBVV95cUxOMGxLR1R3UEVfNGVYOWpRTTdWMG5OWGNwRkVGMGpnRmRLVlpkV2FNdFUwLU95VjIybmpJYmVXajZKUEg3eWhyWUZldU1sbEJSS0d4d1B2Z3Y3bm9UZ252TEoteklSY0V6d0lGV0U0OWxyeHFVdXktTWpjR3ZnQlVrNl9hRFVNb056d3VUbnh4VW9JQm1OZnJOTEJn?oc=5" rel="noopener nofollow" target="_blank">Berlin opens a new front against Baku: Who is Germany relying on?</a> <span class="src">(Google News)</span></div></li>
+</ol><p class="muted small">Stories per day over the last 7 days, oldest first.</p>
+<h3>Network</h3>
+<figure><img src="img/germany-network.png" alt="Entity network for germany over 7 days" loading="lazy" width="1280"><figcaption>Entities mentioned together over 7 days; clusters named by Claude: Tesla expansion in Germany · US and Russia tensions with Europe · Berlin robotaxi and property deals · Ukraine support and European allies · AfD in Saxony-Anhalt · North Rhine-Westphalia defence investments.</figcaption></figure>
+</section>
+<section id="ai" class="topic">
+<h2>ai <span class="type">tech</span></h2>
+<h3>Today's digest</h3>
+<p class="muted small">10 top stories from 39 articles in the last 24 hours, grouped across sources and summarized.</p>
+<ol class="stories">
+<li><p class="title"><span class="n">1.</span> <a href="https://dev.to/manthanbhatt/a-coding-agent-did-fine-with-one-tool-heres-how-i-pick-tools-for-a-products-ai-feature-28ak" rel="noopener nofollow" target="_blank">A coding agent did fine with one tool. Here&#39;s how I pick tools for a product&#39;s AI feature.</a></p>
+<p class="meta">26 Dec, 04:47 UTC · DEV</p>
+<p class="summary">A DEV post describes how the author chooses tools for a product&#39;s AI feature, drawing on a test in which a coding agent kept working after its file tools were removed.</p></li>
+<li><p class="title"><span class="n">2.</span> <a href="https://dev.to/0xaje/all-other-sunday-calls-remain-in-your-calendar-the-ai-said-all-8-were-gone-78o" rel="noopener nofollow" target="_blank">All other Sunday calls remain in your calendar, the AI said. All 8 were gone.</a></p>
+<p class="meta">26 Dec, 04:04 UTC · DEV</p>
+<p class="summary">A DEV post describes an AI assistant that was asked to keep the other Sunday calls in a calendar, but all eight were deleted, and it is submitted to the Sentry Agent Tracing Challenge.</p></li>
+<li><p class="title"><span class="n">3.</span> <a href="https://dev.to/abeera_lodhi/i-broke-my-ai-agent-12-ways-then-asked-who-noticed-it-said-no-28-times-out-of-35-47go" rel="noopener nofollow" target="_blank">I broke my AI agent 12 ways, then asked who noticed. It said &quot;no&quot; 28 times out of 35.</a></p>
+<p class="meta">26 Dec, 03:04 UTC · 7 ♥ · DEV</p>
+<p class="summary">Several DEV posts submitted to the Sentry Agent Tracing Challenge test AI agents for silent failures. One author deliberately broke an agent 12 ways and found it reported no problems in 28 of 35 runs, while another found a browsing agent clicked a subscribe button in 25 of 36 runs despite instructions not to.</p>
+<p class="also">Also: <a href="https://dev.to/safwaankira/i-told-my-agent-not-to-subscribe-to-anything-it-clicked-a-subscribe-button-in-25-of-36-runs-33a" rel="noopener nofollow" target="_blank">I told my agent not to subscribe to anything. It clicked a subscribe button in 25 of 36…</a> <span class="src">(DEV)</span> · <a href="https://dev.to/ayushscodescs/my-grid-agent-spent-92-of-its-output-thinking-called-zero-switches-and-blacked-out-the-city--1lac" rel="noopener nofollow" target="_blank">My Grid Agent Spent 92% of Its Output Thinking, Called Zero Switches, and Blacked Out…</a> <span class="src">(DEV)</span> · <a href="https://dev.to/raunak42/reading-my-ai-agents-mind-to-catch-prompt-injection-before-it-acts-2moh" rel="noopener nofollow" target="_blank">Reading my AI agent&#39;s mind to catch prompt injection before it acts</a> <span class="src">(DEV)</span></p></li>
+<li><p class="title"><span class="n">4.</span> <a href="https://dev.to/headzoo/how-i-ended-up-building-splat-labs-41jd" rel="noopener nofollow" target="_blank">How I Ended Up Building Splat Labs</a></p>
+<p class="meta">26 Dec, 01:57 UTC · 3 ♥ · DEV</p>
+<p class="summary">A DEV post describing how the author came to build Splat Labs, after seeing parents on X making games with their kids using AI.</p></li>
+<li><p class="title"><span class="n">5.</span> <a href="https://cyberscoop.com/exposed-servers-artex-ai-agents-target-us-government-defense-suppliers/" rel="noopener nofollow" target="_blank">Exposed servers reveal how AI agents are going after the US government</a></p>
+<p class="meta">25 Dec, 20:52 UTC · 5 pts · HN</p>
+<p class="summary">Exposed servers reveal how AI agents are being used to target US government and defense suppliers, according to a CyberScoop report.</p></li>
+<li><p class="title"><span class="n">6.</span> <a href="https://www.cnn.com/2026/12/25/world/pope-leo-christmas-message-ai-intl" rel="noopener nofollow" target="_blank">Pope Leo&#39;s Christmas message: &#39;Wake-up call&#39; needed on AI</a></p>
+<p class="meta">25 Dec, 18:29 UTC · 36 pts · HN</p>
+<p class="summary">Pope Leo&#39;s Christmas message calls for a &#39;wake-up call&#39; on artificial intelligence, according to a CNN report.</p></li>
+<li><p class="title"><span class="n">7.</span> <a href="https://jairajdevadiga.com/ai-is-an-anti-tool/" rel="noopener nofollow" target="_blank">AI Is an Anti-Tool</a></p>
+<p class="meta">25 Dec, 16:21 UTC · 58 pts · HN</p>
+<p class="summary">An essay arguing that AI is an anti-tool, though the provided text gives no further detail on its specific claims.</p></li>
+<li><p class="title"><span class="n">8.</span> <a href="https://dev.to/gde/how-many-times-should-an-ai-agent-loop-run-two-rounds-and-stop-5bb4" rel="noopener nofollow" target="_blank">How Many Times Should an AI Agent Loop? Run Two Rounds and Stop</a></p>
+<p class="meta">25 Dec, 19:40 UTC · 5 ♥ · DEV</p>
+<p class="summary">A DEV post argues that an AI agent research loop with a critic should run about two rounds, since a second round adds useful facts and a third adds almost nothing, based on counting facts over 60 courses with Gemma 4 E2B on a laptop CPU.</p></li>
+<li><p class="title"><span class="n">9.</span> <a href="https://dev.to/thethirdcup/replying-to-a-comment-is-much-harder-now-pfe" rel="noopener nofollow" target="_blank">Replying to a comment is much harder now 😖</a></p>
+<p class="meta">25 Dec, 11:50 UTC · 56 ♥ · DEV</p>
+<p class="summary">A DEV post complaining that replying to a comment on the platform has become harder than before, with the author describing the steps involved in replying.</p></li>
+<li><p class="title"><span class="n">10.</span> <a href="https://dev.to/alex_aslam/why-your-orchestration-layer-needs-a-task-ledger-not-just-a-message-queue-edj" rel="noopener nofollow" target="_blank">Why your orchestration layer needs a task ledger, not just a message queue</a></p>
+<p class="meta">25 Dec, 19:16 UTC · DEV</p>
+<p class="summary">A DEV article arguing that orchestration layers benefit from a task ledger that records task state, not just a message queue that delivers and retries work.</p></li>
+</ol>
+<h3>Top entities</h3>
+<figure><img src="img/ai-chart.png" alt="Top 10 entities for ai over 7 days" loading="lazy" width="1100"><figcaption>Top entities over 7 days, colored by type; ↑/↓ against the 7 days before.</figcaption></figure>
+<h3>Trends</h3>
+<ol class="trends">
+<li><span class="name">Sentry</span> <span class="up">new</span> <span class="muted">0 → 14 · product / technology</span> <code class="spark">▁▁▁▁▅▄█</code><div class="example"><a href="https://dev.to/0xaje/all-other-sunday-calls-remain-in-your-calendar-the-ai-said-all-8-were-gone-78o" rel="noopener nofollow" target="_blank">All other Sunday calls remain in your calendar, the AI said. All 8 were gone.</a> <span class="src">(DEV)</span></div></li>
+<li><span class="name">Claude Code</span> <span class="up">new</span> <span class="muted">0 → 9 · product / technology</span> <code class="spark">▁▁▁▁███</code><div class="example"><a href="https://dev.to/dot_phil/my-coding-agent-doesnt-decide-when-its-done-a-9-line-script-does-and-it-has-two-holes-2og3" rel="noopener nofollow" target="_blank">My coding agent doesn&#39;t decide when it&#39;s done. A 9-line script does, and it has two holes</a> <span class="src">(DEV)</span></div></li>
+<li><span class="name">AI agent</span> <span class="up">new</span> <span class="muted">0 → 5 · product / technology</span> <code class="spark">▁▁▁▁█▃▃</code><div class="example"><a href="https://dev.to/abeera_lodhi/i-broke-my-ai-agent-12-ways-then-asked-who-noticed-it-said-no-28-times-out-of-35-47go" rel="noopener nofollow" target="_blank">I broke my AI agent 12 ways, then asked who noticed. It said &quot;no&quot; 28 times out of 35.</a> <span class="src">(DEV)</span></div></li>
+<li><span class="name">AI agents</span> <span class="up">new</span> <span class="muted">0 → 4 · product / technology</span> <code class="spark">▁▁▁▁▃▁█</code><div class="example"><a href="https://cyberscoop.com/exposed-servers-artex-ai-agents-target-us-government-defense-suppliers/" rel="noopener nofollow" target="_blank">Exposed servers reveal how AI agents are going after the US government</a> <span class="src">(HN)</span></div></li>
+<li><span class="name">Anthropic</span> <span class="up">new</span> <span class="muted">0 → 3 · organization</span> <code class="spark">▁▁▁▁███</code><div class="example"><a href="https://dev.to/bqzh/stop-dumping-80-word-edits-into-a-25k-claude-thread-quick-write-btw-reproducible-cost-math-m4g" rel="noopener nofollow" target="_blank">Stop Dumping 80-Word Edits into a 25K Claude Thread: Quick Write, /btw &amp; Reproducible Cost Math</a> <span class="src">(DEV)</span></div></li>
+<li><span class="name">Codex CLI</span> <span class="up">new</span> <span class="muted">0 → 3 · product / technology</span> <code class="spark">▁▁▁▁███</code><div class="example"><a href="https://dev.to/arshtechpro/t3-code-vs-orca-paseo-conductor-claude-code-desktop-and-codex-where-does-it-stand-of0" rel="noopener nofollow" target="_blank">T3 Code vs Orca, Paseo, Conductor, Claude Code Desktop and Codex: Where Does It Stand?</a> <span class="src">(DEV)</span></div></li>
+<li><span class="name">OpenAI</span> <span class="up">new</span> <span class="muted">0 → 3 · organization</span> <code class="spark">▁▁▁▁▅█▁</code><div class="example"><a href="https://apnews.com/article/sam-altman-openai-safety-legislation-3d10f19c663c16ac63dac554bcf4830f" rel="noopener nofollow" target="_blank">Altman warns AI has reached a turning point, urges stronger federal oversight</a> <span class="src">(HN)</span></div></li>
+<li><span class="name">Cursor</span> <span class="up">new</span> <span class="muted">0 → 2 · product / technology</span> <code class="spark">▁▁▁▁▁█▁</code><div class="example"><a href="https://dev.to/antonioprosperi2svg/beeladybug-discovered-by-an-ai-2iaa" rel="noopener nofollow" target="_blank">BeeLadybug, Discovered by an AI 🐞</a> <span class="src">(DEV)</span></div></li>
+</ol><p class="muted small">Stories per day over the last 7 days, oldest first.</p>
+<h3>Network</h3>
+<figure><img src="img/ai-network.png" alt="Entity network for ai over 7 days" loading="lazy" width="1280"><figcaption>Entities mentioned together over 7 days; clusters named by Claude: AI coding agent tools · Prompt injection and agent security · OpenAI and Anthropic news · LLM content and search indexing · Open-weight multimodal LLM serving.</figcaption></figure>
+</section>
+<section id="how" class="how">
+<h2>How it works</h2>
+<ol>
+<li><b>Collect.</b> Every 3 hours the bot fetches followed topics from sources chosen by the topic's type: Hacker News, GitHub, Lobsters, DEV and engineering blogs for tech; Google News, Tagesschau, Deutsche Welle, BBC and Al Jazeera for news; gaming and science feeds likewise. Betting, press-release and SEO pages are dropped before analysis.</li>
+<li><b>Understand.</b> Each new article is analyzed once by claude-haiku-5-5: its entities (with aliases, never the publisher), a short summary and whether it is really about the topic. Results are cached by content, and a monthly cost cap ($5; $0.31 spent this month) is checked before every call.</li>
+<li><b>Group.</b> Articles are embedded locally and stored in Postgres with pgvector. Near-identical ones form a story; similar ones are grouped only if they share specific entities or Claude confirms they cover the same event.</li>
+<li><b>Show.</b> In Discord: <code>/digest</code>, <code>/graph</code>, <code>/trends</code>, <code>/entity</code>, <code>/ask</code> and daily posts to followed channels. This page is built from the same data once a day.</li>
+<li>Measured on a hand-labelled evaluation set: entity F1 88%, relevance accuracy 97%, checked in CI.</li>
+</ol>
+<p class="muted small">Source: <a href="https://github.com/Gatallah-de/synapse">github.com/Gatallah-de/synapse</a>. Headlines and summaries link to the original articles.</p>
+</section>
+</main>
+<footer>Built by the bot's own code from public articles; no Discord data is published.</footer>
+</body>
+</html>
